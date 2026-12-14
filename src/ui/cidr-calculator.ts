@@ -1,5 +1,6 @@
 import type { Readable } from "chico";
 import { computed, html, signal, Text, When } from "chico";
+import { formatBuildLabel } from "../build-info.js";
 import {
   type CidrCalculation,
   calculateCidr,
@@ -395,7 +396,7 @@ export function CidrCalculator(): HTMLElement {
       html.div(
         { className: "brand-row" },
         html.span({ className: "brand-name" }, "outils"),
-        html.span({ className: "brand-badge" }, "v0.1.0"),
+        html.span({ className: "brand-badge" }, formatBuildLabel()),
       ),
       html.h1({ className: "page-title" }, "IPv4 CIDR Calculator"),
       html.p(
