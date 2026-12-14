@@ -5,12 +5,12 @@
 
 :8080 {
   root * /srv
-  encode gzip zstd
+  encode zstd gzip
 
   handle /healthz {
     header Content-Type "text/plain; charset=utf-8"
     header Cache-Control "no-store"
-    respond "ok\n" 200
+    respond "ok" 200
   }
 
   header {

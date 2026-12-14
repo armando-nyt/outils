@@ -58,7 +58,12 @@ jobs:
       - name: Prepare build metadata
         id: build-meta
         run: |
-          echo "app_version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+          APP_VERSION=$(node -p "require('./package.json').version")
+          if [[ "${GITHUB_REF}" == refs/tags/v* && "${GITHUB_REF_NAME}" != "v${APP_VERSION}" ]]; then
+            echo "Git tag ${GITHUB_REF_NAME} does not match package.json version v${APP_VERSION}" >&2
+            exit 1
+          fi
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
           echo "git_sha=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
           echo "build_time=$(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_OUTPUT"
 
@@ -72,21 +77,27 @@ jobs:
             APP_VERSION=${{ steps.build-meta.outputs.app_version }}
             GIT_SHA=${{ steps.build-meta.outputs.git_sha }}
             BUILD_TIME=${{ steps.build-meta.outputs.build_time }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=verify
+          cache-to: type=gha,scope=verify,mode=max
 
       - name: Smoke-test container (read-only rootfs, healthz, version, headers)
         run: |
           set -euo pipefail
 
-          CID=$(docker run -d --rm \
+          CID=$(docker run -d \
             --read-only \
             --tmpfs /tmp:rw,noexec,nosuid,size=16m \
             -p 127.0.0.1:8080:8080 \
             outils:ci-test)
 
           cleanup() {
-            docker stop "$CID" >/dev/null 2>&1 || true
+            local status=$?
+            if [ "$status" -ne 0 ]; then
+              echo "::group::Container logs"
+              docker logs "$CID" || true
+              echo "::endgroup::"
+            fi
+            docker rm -f "$CID" >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
 
@@ -119,7 +130,7 @@ jobs:
     name: Publish image to GHCR
     needs: [verify, container-verify]
     if: >-
-      github.event_name != 'pull_request' &&
+      github.event_name == 'push' &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     permissions:
@@ -145,7 +156,12 @@ jobs:
       - name: Prepare build metadata
         id: build-meta
         run: |
-          echo "app_version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+          APP_VERSION=$(node -p "require('./package.json').version")
+          if [[ "${GITHUB_REF}" == refs/tags/v* && "${GITHUB_REF_NAME}" != "v${APP_VERSION}" ]]; then
+            echo "Git tag ${GITHUB_REF_NAME} does not match package.json version v${APP_VERSION}" >&2
+            exit 1
+          fi
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
           echo "git_sha=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
           echo "build_time=$(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_OUTPUT"
 
@@ -173,15 +189,16 @@ jobs:
             APP_VERSION=${{ steps.build-meta.outputs.app_version }}
             GIT_SHA=${{ steps.build-meta.outputs.git_sha }}
             BUILD_TIME=${{ steps.build-meta.outputs.build_time }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=publish
+          cache-to: type=gha,scope=publish,mode=max
 
       - name: Summarize published artifact
         run: |
+          IMAGE_NAME=$(echo "ghcr.io/${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
           {
             echo "### Published Container Image"
             echo ""
-            echo "**Digest:** \`ghcr.io/${{ github.repository }}@${{ steps.push.outputs.digest }}\`"
+            echo "**Digest:** \`${IMAGE_NAME}@${{ steps.push.outputs.digest }}\`"
             echo ""
             echo "**Tags:**"
             echo '```'
