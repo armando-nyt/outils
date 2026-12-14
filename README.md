@@ -55,6 +55,16 @@ Endpoints:
 - `/healthz` — plain-text `200 ok` health check
 - `/version.json` — build metadata (`name`, `version`, `commit`, `builtAt`)
 
+### Published Images
+
+On merges to `main` and `v*` tags, GitHub Actions builds, smoke-tests, and publishes multi-arch (`linux/amd64`, `linux/arm64`) images to GHCR:
+
+```sh
+ghcr.io/armando-nyt/outils:sha-<short-commit>
+```
+
+Prefer pinning deployments to an explicit commit tag or immutable image digest (`@sha256:...`).
+
 ## License
 
 [MIT](./LICENSE)
