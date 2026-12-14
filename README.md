@@ -35,6 +35,26 @@ npm run dev
 - `npm test` — run unit, property-based, and UI tests with Vitest
 - `npm run check` — run Biome formatting and lint checks
 
+## Container
+
+`outils` packages as a stateless, non-root `caddy:2-alpine` static container listening on port `8080` with no persistent volumes required.
+
+```sh
+docker build \
+  --build-arg APP_VERSION=0.1.0 \
+  --build-arg GIT_SHA=$(git rev-parse --short HEAD) \
+  --build-arg BUILD_TIME=$(date -u +"%Y-%m-%dT%H:%M:%SZ") \
+  -t outils:local .
+
+docker run --rm -p 8080:8080 outils:local
+```
+
+Endpoints:
+
+- `/` — application UI
+- `/healthz` — plain-text `200 ok` health check
+- `/version.json` — build metadata (`name`, `version`, `commit`, `builtAt`)
+
 ## License
 
 [MIT](./LICENSE)

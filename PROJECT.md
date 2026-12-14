@@ -17,8 +17,8 @@ Additional utilities will be considered only after v0.1.0 and its packaging/CI/d
 ## Phases
 
 1. **Discovery** — Inspect Chico, establish consumption strategy, tooling, and architecture. *(Completed)*
-2. **Local application** — Build and verify the IPv4 CIDR calculator locally. *(In progress)*
-3. **Packaging** — Production static build, multi-stage Dockerfile, security headers, health check.
+2. **Local application** — Build and verify the IPv4 CIDR calculator locally. *(Completed)*
+3. **Packaging** — Production static build, multi-stage Dockerfile (Caddy), security headers, health check, version metadata. *(In progress)*
 4. **Continuous integration** — GitHub Actions for lint, typecheck, tests, build, and GHCR image publishing.
 5. **Deployment** — Manual deployment and rollback validation in Dokploy.
 6. **GitOps** — Handled in a separate infrastructure repository.

@@ -1,0 +1,16 @@
+.git
+.github
+node_modules
+dist
+coverage
+test
+.vite
+.env
+.env.*
+*.log
+*.md
+LICENSE
+biome.json
+vitest.config.ts
+.DS_Store
+Thumbs.db
