@@ -1,0 +1,207 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Lint, typecheck, test, and build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Format and lint check
+        run: npm run check
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
+
+      - name: Validate production build
+        run: npm run build
+
+  container-verify:
+    name: Build and smoke-test container
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Prepare build metadata
+        id: build-meta
+        run: |
+          APP_VERSION=$(node -p "require('./package.json').version")
+          if [[ "${GITHUB_REF}" == refs/tags/v* && "${GITHUB_REF_NAME}" != "v${APP_VERSION}" ]]; then
+            echo "Git tag ${GITHUB_REF_NAME} does not match package.json version v${APP_VERSION}" >&2
+            exit 1
+          fi
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "git_sha=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "build_time=$(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_OUTPUT"
+
+      - name: Build container image for verification
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: outils:ci-test
+          build-args: |
+            APP_VERSION=${{ steps.build-meta.outputs.app_version }}
+            GIT_SHA=${{ steps.build-meta.outputs.git_sha }}
+            BUILD_TIME=${{ steps.build-meta.outputs.build_time }}
+          cache-from: type=gha,scope=verify
+          cache-to: type=gha,scope=verify,mode=max
+
+      - name: Smoke-test container (read-only rootfs, healthz, version, headers)
+        run: |
+          set -euo pipefail
+
+          CID=$(docker run -d \
+            --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,size=16m \
+            -p 127.0.0.1:8080:8080 \
+            outils:ci-test)
+
+          cleanup() {
+            local status=$?
+            if [ "$status" -ne 0 ]; then
+              echo "::group::Container logs"
+              docker logs "$CID" || true
+              echo "::endgroup::"
+            fi
+            docker rm -f "$CID" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8080/healthz >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.5
+          done
+
+          HEALTH=$(curl -fsS http://127.0.0.1:8080/healthz)
+          test "$HEALTH" = "ok"
+
+          VERSION_JSON=$(curl -fsS http://127.0.0.1:8080/version.json)
+          echo "$VERSION_JSON"
+          echo "$VERSION_JSON" | grep -q "\"version\": \"${{ steps.build-meta.outputs.app_version }}\""
+          echo "$VERSION_JSON" | grep -q "\"commit\": \"${{ steps.build-meta.outputs.git_sha }}\""
+
+          HEADERS=$(curl -fsSI http://127.0.0.1:8080/)
+          echo "$HEADERS"
+          echo "$HEADERS" | grep -iq "content-security-policy:.*connect-src 'none'"
+          echo "$HEADERS" | grep -iq "x-content-type-options: nosniff"
+          echo "$HEADERS" | grep -iq "referrer-policy: no-referrer"
+          ! echo "$HEADERS" | grep -iq "^server:.*caddy"
+
+          INDEX_HTML=$(curl -fsS http://127.0.0.1:8080/)
+          echo "$INDEX_HTML" | grep -q "<div id=\"app\"></div>"
+
+  publish:
+    name: Publish image to GHCR
+    needs: [verify, container-verify]
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare build metadata
+        id: build-meta
+        run: |
+          APP_VERSION=$(node -p "require('./package.json').version")
+          if [[ "${GITHUB_REF}" == refs/tags/v* && "${GITHUB_REF_NAME}" != "v${APP_VERSION}" ]]; then
+            echo "Git tag ${GITHUB_REF_NAME} does not match package.json version v${APP_VERSION}" >&2
+            exit 1
+          fi
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "git_sha=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "build_time=$(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_OUTPUT"
+
+      - name: Extract image tags and labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=sha,prefix=sha-,format=short
+            type=semver,pattern={{version}}
+            type=ref,event=branch
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push multi-arch container image
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            APP_VERSION=${{ steps.build-meta.outputs.app_version }}
+            GIT_SHA=${{ steps.build-meta.outputs.git_sha }}
+            BUILD_TIME=${{ steps.build-meta.outputs.build_time }}
+          cache-from: type=gha,scope=publish
+          cache-to: type=gha,scope=publish,mode=max
+
+      - name: Summarize published artifact
+        run: |
+          IMAGE_NAME=$(echo "ghcr.io/${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
+          {
+            echo "### Published Container Image"
+            echo ""
+            echo "**Digest:** \`${IMAGE_NAME}@${{ steps.push.outputs.digest }}\`"
+            echo ""
+            echo "**Tags:**"
+            echo '```'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
