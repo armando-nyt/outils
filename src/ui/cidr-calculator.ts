@@ -4,6 +4,7 @@ import { formatBuildLabel } from "../build-info.js";
 import {
   type CidrCalculation,
   calculateCidr,
+  formatIpv4,
   ipv4ToOctets,
   parseCidr,
   parseIpv4,
@@ -18,7 +19,6 @@ type ResultRowConfig = {
   label: string;
   value: Readable<string>;
   copyValue: Readable<string | null>;
-  secondary?: Readable<string>;
 };
 
 function formatCount(value: number): string {
@@ -28,9 +28,23 @@ function formatCount(value: number): string {
 export function CidrCalculator(): HTMLElement {
   const ipInput = signal("192.168.1.10");
   const prefixInput = signal("24");
+  const lastValidPrefix = signal("24");
   const copiedKey = signal<string | null>(null);
+  const copyError = signal("");
   const copyAnnouncement = signal("");
   let copyTimer: ReturnType<typeof setTimeout> | null = null;
+  let copyRequestId = 0;
+
+  function clearCopyState(): void {
+    copyRequestId += 1;
+    if (copyTimer !== null) {
+      clearTimeout(copyTimer);
+      copyTimer = null;
+    }
+    copiedKey.set(null);
+    copyError.set("");
+    copyAnnouncement.set("");
+  }
 
   const parsedIp = computed(() => parseIpv4(ipInput.get()));
   const parsedPrefix = computed(() => parsePrefix(prefixInput.get()));
@@ -53,11 +67,9 @@ export function CidrCalculator(): HTMLElement {
   });
 
   const hasValidCalculation = computed(() => calculation.get() !== null);
+  const hasCopyError = computed(() => copyError.get().length > 0);
 
-  const sliderPrefixValue = computed(() => {
-    const result = parsedPrefix.get();
-    return result.ok ? String(result.value) : "24";
-  });
+  const sliderAriaValueText = computed(() => `/${lastValidPrefix.get()}`);
 
   const activePrefix = computed(() => {
     const result = parsedPrefix.get();
@@ -81,21 +93,28 @@ export function CidrCalculator(): HTMLElement {
   async function handleCopy(key: string, label: string, value: string | null): Promise<void> {
     if (value === null) return;
 
+    const requestId = ++copyRequestId;
     if (copyTimer !== null) {
       clearTimeout(copyTimer);
       copyTimer = null;
     }
 
     const result = await copyToClipboard(value);
+    if (requestId !== copyRequestId) return;
+
     if (result.ok) {
+      copyError.set("");
       copiedKey.set(key);
       copyAnnouncement.set(`Copied ${label}: ${value}`);
       copyTimer = setTimeout(() => {
+        if (requestId !== copyRequestId) return;
         copiedKey.set(null);
+        copyAnnouncement.set("");
         copyTimer = null;
       }, 1800);
     } else {
       copiedKey.set(null);
+      copyError.set(result.reason);
       copyAnnouncement.set(result.reason);
     }
   }
@@ -127,18 +146,12 @@ export function CidrCalculator(): HTMLElement {
   function createResultRow(config: ResultRowConfig): HTMLElement {
     return html.div(
       { className: "result-row", "data-field": config.id },
-      html.div(
-        { className: "result-meta" },
-        html.dt({ className: "result-label" }, config.label),
-        html.dd(
-          { className: "result-value-group" },
-          html.code({ className: "result-value" }, Text(config.value)),
-          config.secondary
-            ? html.span({ className: "result-secondary" }, Text(config.secondary))
-            : null,
-        ),
+      html.dt({ className: "result-label" }, config.label),
+      html.dd(
+        { className: "result-value-group" },
+        html.code({ className: "result-value" }, Text(config.value)),
+        createCopyButton(config.id, config.label, config.copyValue),
       ),
-      createCopyButton(config.id, config.label, config.copyValue),
     );
   }
 
@@ -150,28 +163,31 @@ export function CidrCalculator(): HTMLElement {
     inputMode: "decimal",
     autocomplete: "off",
     spellcheck: false,
-    placeholder: "192.168.1.10 or 192.168.1.10/24",
+    placeholder: "192.168.1.10",
     "aria-invalid": computed(() => (ipError.get() ? "true" : "false")),
     "aria-describedby": "ipv4-hint ipv4-error",
+    onpaste: (event: Event) => {
+      const clipboardEvent = event as ClipboardEvent;
+      const pasted = clipboardEvent.clipboardData?.getData("text");
+      if (!pasted?.includes("/")) return;
+
+      const parsed = parseCidr(pasted);
+      if (!parsed.ok) return;
+
+      clipboardEvent.preventDefault();
+      const nextIp = formatIpv4(parsed.value.ip);
+      const nextPrefix = String(parsed.value.prefix);
+      clearCopyState();
+      ipInput.set(nextIp);
+      prefixInput.set(nextPrefix);
+      lastValidPrefix.set(nextPrefix);
+      ipField.value = nextIp;
+      prefixNumberField.value = nextPrefix;
+    },
     oninput: (event: Event) => {
       const target = event.currentTarget as HTMLInputElement;
-      const raw = target.value;
-
-      if (raw.includes("/")) {
-        const parsed = parseCidr(raw);
-        if (parsed.ok) {
-          const [ipPart, prefixPart] = raw.trim().split("/");
-          const nextIp = ipPart ?? raw;
-          const nextPrefix = prefixPart ?? prefixInput.get();
-          ipInput.set(nextIp);
-          prefixInput.set(nextPrefix);
-          target.value = nextIp;
-          prefixNumberField.value = nextPrefix;
-          return;
-        }
-      }
-
-      ipInput.set(raw);
+      clearCopyState();
+      ipInput.set(target.value);
     },
   });
 
@@ -192,13 +208,20 @@ export function CidrCalculator(): HTMLElement {
     "aria-describedby": "prefix-error",
     oninput: (event: Event) => {
       const target = event.currentTarget as HTMLInputElement;
+      clearCopyState();
       prefixInput.set(target.value);
+      const parsed = parsePrefix(target.value);
+      if (parsed.ok) {
+        lastValidPrefix.set(String(parsed.value));
+      }
     },
   });
 
   function setPrefixValue(prefix: number): void {
     const next = String(prefix);
+    clearCopyState();
     prefixInput.set(next);
+    lastValidPrefix.set(next);
     prefixNumberField.value = next;
   }
 
@@ -209,11 +232,14 @@ export function CidrCalculator(): HTMLElement {
     min: "0",
     max: "32",
     step: "1",
-    value: sliderPrefixValue,
+    value: lastValidPrefix,
     "aria-label": "Prefix length slider",
+    "aria-valuetext": sliderAriaValueText,
     oninput: (event: Event) => {
       const target = event.currentTarget as HTMLInputElement;
+      clearCopyState();
       prefixInput.set(target.value);
+      lastValidPrefix.set(target.value);
       prefixNumberField.value = target.value;
     },
   });
@@ -331,7 +357,11 @@ export function CidrCalculator(): HTMLElement {
         const isBoundary = computed(() => {
           const calc = calculation.get();
           if (!calc) return false;
-          return calc.networkBitCount > 0 && globalBitIndex === calc.networkBitCount - 1;
+          return (
+            calc.networkBitCount > 0 &&
+            calc.networkBitCount < 32 &&
+            globalBitIndex === calc.networkBitCount - 1
+          );
         });
 
         const cellClass = computed(() => {
@@ -419,15 +449,7 @@ export function CidrCalculator(): HTMLElement {
               { id: "ipv4-hint", className: "field-hint" },
               "Paste full CIDR (e.g. 10.0.0.1/22) to fill both fields.",
             ),
-            html.p(
-              {
-                id: "ipv4-error",
-                className: "field-error",
-                role: "alert",
-                hidden: computed(() => ipError.get().length === 0),
-              },
-              Text(ipError),
-            ),
+            html.p({ id: "ipv4-error", className: "field-error", role: "alert" }, Text(ipError)),
           ),
           html.div(
             { className: "field-group prefix-group" },
@@ -438,12 +460,7 @@ export function CidrCalculator(): HTMLElement {
               prefixNumberField,
             ),
             html.p(
-              {
-                id: "prefix-error",
-                className: "field-error",
-                role: "alert",
-                hidden: computed(() => prefixError.get().length === 0),
-              },
+              { id: "prefix-error", className: "field-error", role: "alert" },
               Text(prefixError),
             ),
           ),
@@ -482,6 +499,9 @@ export function CidrCalculator(): HTMLElement {
           { className: "results-stack" },
           When(hasSpecialSemanticsNote, () =>
             html.p({ className: "semantics-note", role: "status" }, Text(specialSemanticsNote)),
+          ),
+          When(hasCopyError, () =>
+            html.p({ className: "copy-error-note", role: "alert" }, Text(copyError)),
           ),
           html.section(
             { className: "panel results-panel", "aria-labelledby": "results-heading" },

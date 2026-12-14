@@ -108,5 +108,6 @@ export function isAddressInSubnet(ipInt: number, networkInt: number, prefix: num
   assertValidPrefix(prefix);
 
   const totalAddresses = 2 ** (32 - prefix);
-  return ipInt >= networkInt && ipInt < networkInt + totalAddresses;
+  const alignedNetwork = Math.floor(networkInt / totalAddresses) * totalAddresses;
+  return ipInt >= alignedNetwork && ipInt < alignedNetwork + totalAddresses;
 }

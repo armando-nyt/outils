@@ -59,6 +59,11 @@ describe("parsePrefix", () => {
     expect(parsePrefix("24")).toEqual({ ok: true, value: 24 });
     expect(parsePrefix("/32")).toEqual({ ok: true, value: 32 });
     expect(parsePrefix(16)).toEqual({ ok: true, value: 16 });
+    const negZero = parsePrefix(-0);
+    expect(negZero.ok).toBe(true);
+    if (negZero.ok) {
+      expect(Object.is(negZero.value, 0)).toBe(true);
+    }
   });
 
   test("rejects invalid prefix lengths", () => {
@@ -86,8 +91,12 @@ describe("parsePrefix", () => {
 });
 
 describe("parseCidr", () => {
-  test("parses valid CIDR notation", () => {
+  test("parses valid CIDR notation including whitespace around slash", () => {
     expect(parseCidr("192.168.1.42/24")).toEqual({
+      ok: true,
+      value: { ip: 3_232_235_818, prefix: 24 },
+    });
+    expect(parseCidr("192.168.1.42 / 24")).toEqual({
       ok: true,
       value: { ip: 3_232_235_818, prefix: 24 },
     });
@@ -95,6 +104,8 @@ describe("parseCidr", () => {
 
   test("rejects missing or duplicate slashes and invalid parts", () => {
     expect(parseCidr("192.168.1.42").ok).toBe(false);
+    expect(parseCidr("/24").ok).toBe(false);
+    expect(parseCidr("192.168.1.42/").ok).toBe(false);
     expect(parseCidr("192.168.1.42/24/1").ok).toBe(false);
     expect(parseCidr("192.168.1.42/33").ok).toBe(false);
     expect(parseCidr("999.168.1.42/24").ok).toBe(false);
@@ -231,11 +242,32 @@ describe("calculateCidr", () => {
     expect(result.usableHostAddresses).toBe(1);
   });
 
-  test("isAddressInSubnet checks membership accurately", () => {
+  test("throws RangeError for out-of-range inputs", () => {
+    expect(() => calculateCidr(-1, 24)).toThrow(RangeError);
+    expect(() => calculateCidr(MAX_IPV4 + 1, 24)).toThrow(RangeError);
+    expect(() => calculateCidr(0, -1)).toThrow(RangeError);
+    expect(() => calculateCidr(0, 33)).toThrow(RangeError);
+  });
+
+  test("isAddressInSubnet checks membership accurately including unaligned networks and boundaries", () => {
     const net = mustParseIp("192.168.1.0");
     expect(isAddressInSubnet(mustParseIp("192.168.1.0"), net, 24)).toBe(true);
     expect(isAddressInSubnet(mustParseIp("192.168.1.255"), net, 24)).toBe(true);
     expect(isAddressInSubnet(mustParseIp("192.168.2.0"), net, 24)).toBe(false);
     expect(isAddressInSubnet(mustParseIp("192.168.0.255"), net, 24)).toBe(false);
+
+    // Unaligned networkInt is normalized to its subnet boundary
+    const unaligned = mustParseIp("192.168.1.10");
+    expect(isAddressInSubnet(mustParseIp("192.168.1.1"), unaligned, 24)).toBe(true);
+    expect(isAddressInSubnet(mustParseIp("192.168.2.5"), unaligned, 24)).toBe(false);
+
+    // /0, /31, /32 boundaries
+    expect(isAddressInSubnet(mustParseIp("255.255.255.255"), mustParseIp("10.0.0.1"), 0)).toBe(
+      true,
+    );
+    expect(isAddressInSubnet(mustParseIp("10.0.0.0"), mustParseIp("10.0.0.1"), 31)).toBe(true);
+    expect(isAddressInSubnet(mustParseIp("10.0.0.2"), mustParseIp("10.0.0.1"), 31)).toBe(false);
+    expect(isAddressInSubnet(mustParseIp("10.0.0.1"), mustParseIp("10.0.0.1"), 32)).toBe(true);
+    expect(isAddressInSubnet(mustParseIp("10.0.0.2"), mustParseIp("10.0.0.1"), 32)).toBe(false);
   });
 });

@@ -58,7 +58,7 @@ export function parsePrefix(input: string | number): ParseResult<number> {
     if (!Number.isInteger(input) || input < 0 || input > 32) {
       return { ok: false, error: "Prefix length must be an integer between 0 and 32." };
     }
-    return { ok: true, value: input };
+    return { ok: true, value: input === 0 ? 0 : input };
   }
 
   const trimmed = input.trim();
