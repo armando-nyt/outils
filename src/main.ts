@@ -1,10 +1,12 @@
 import "./styles/main.css";
 import { dom } from "chico";
-import { CidrCalculator } from "./ui/cidr-calculator.js";
+import { App } from "./ui/app.js";
+import { createRouter } from "./ui/router.js";
 
 const root = document.querySelector("#app");
 if (!root) {
   throw new Error("Missing #app mount point");
 }
 
-dom.mount(root, CidrCalculator());
+const router = createRouter();
+dom.mount(root, App(router));

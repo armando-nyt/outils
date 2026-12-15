@@ -56,3 +56,16 @@ Each entry is grounded in an actual use case encountered during implementation.
 - **Existing approach:** `"chico": "github:armando-nyt/chico#v0.1.0"` in `package.json` with `package-lock.json` committed.
 - **Observation:** Worked smoothly on the first try with `npm install`. Chico's `prepare` script built `dist/` automatically, TypeScript resolved the package exports and `.d.ts` files cleanly, and Vite bundled it without extra configuration.
 - **Note for CI/Docker:** The build stage requires `git` to be installed so `npm ci` can fetch the tag; the final static runtime container has no dependency on `git` or `node`.
+
+---
+
+## 6. Creating reactive DOM inside `effect()` leaks inner reads into the outer observer (no `untrack()`)
+
+- **Application use case:** In `JsonInspector()`, when the user edits or pastes new JSON, the entire parsed tree structure changes, so we unmount the old tree DOM and mount the newly built tree inside a static `treeHost` container.
+- **Existing approach:** Initially mounted `renderJsonNode(result.tree, true)` inside `effect(() => { const result = parsed.get(); ... })`. Switched to calling `syncTree()` directly and subscribing via `parsed.subscribe(syncTree)`.
+- **Friction / limitation:** While an `effect()` runs, Chico's module-level `activeObserver` is set to that effect. Calling `html.*` / `Text()` / `When()` synchronously inside the effect invokes `read()` on every inner reactive prop and binding (such as per-node `isCollapsed` and `isMasked` computeds), causing the outer `effect()` to accidentally subscribe to `collapsedPaths` and `maskedPaths`. Toggling collapse on a single node then triggered the outer `effect()` to tear down and rebuild the entire JSON tree DOM! Using `parsed.subscribe(syncTree)` avoids this because subscribers run outside `withObserver`, though `When(condition, render)` itself could face a similar trap if `render()` synchronously reads a signal while `When`'s internal `effect` is running.
+- **Native DOM alternative:** Using `readable.subscribe(...)` directly instead of `effect(...)` works cleanly when there is a single explicit reactive source, though it still lacks a public `onCleanup` hook to unsubscribe on unmount.
+- **Proposed library improvement:**
+  1. Export an `untrack(fn)` helper from `chico/reactive` (temporarily sets `activeObserver = null` via `withObserver`), and/or wrap `When`'s `render()` call and `bindProp`'s initial `read()` in `untrack` so constructing child DOM never leaks subscriptions into an enclosing `effect`.
+  2. Export `onCleanup(node, cleanup)` from `chico/dom` (also noted in #1) so `subscribe()` and timers can be tied cleanly to `dom.unmount()`.
+- **Trade-offs:** `untrack` is ~5 lines of code using the existing `withObserver` mechanism and prevents a subtle, hard-to-diagnose class of accidental over-subscription bugs.

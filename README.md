@@ -4,7 +4,8 @@ A lightweight, privacy-first collection of self-hosted developer utilities.
 
 ## Utilities
 
-- **IPv4 CIDR Calculator** (`v0.1.0`): Reactive IPv4 subnet calculations for `/0`–`/32` (including `/31` point-to-point and `/32` host route semantics), input validation, one-click copying, and a 32-bit network/host bit breakdown.
+- **IPv4 CIDR Calculator** (`/cidr`): Reactive IPv4 subnet calculations for `/0`–`/32` (including `/31` point-to-point and `/32` host route semantics), input validation, one-click copying, and a 32-bit network/host bit breakdown.
+- **JSON Inspector** (`/json`): Format, validate, minify, and interactively explore JSON with per-field collapse/expand, depth controls, value masking, JSONPath/value copying, and a clean screenshot view.
 
 ## Privacy
 
