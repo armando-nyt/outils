@@ -126,6 +126,12 @@ jobs:
           INDEX_HTML=$(curl -fsS http://127.0.0.1:8080/)
           echo "$INDEX_HTML" | grep -q "<div id=\"app\"></div>"
 
+          JSON_ROUTE_HTML=$(curl -fsS http://127.0.0.1:8080/json)
+          echo "$JSON_ROUTE_HTML" | grep -q "<div id=\"app\"></div>"
+
+          CIDR_ROUTE_HTML=$(curl -fsS http://127.0.0.1:8080/cidr)
+          echo "$CIDR_ROUTE_HTML" | grep -q "<div id=\"app\"></div>"
+
   publish:
     name: Publish image to GHCR
     needs: [verify, container-verify]

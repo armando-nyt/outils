@@ -1,6 +1,5 @@
 import type { Readable } from "chico";
 import { computed, html, signal, Text, When } from "chico";
-import { formatBuildLabel } from "../build-info.js";
 import {
   type CidrCalculation,
   calculateCidr,
@@ -420,21 +419,16 @@ export function CidrCalculator(): HTMLElement {
   }
 
   return html.div(
-    { className: "page-shell" },
-    html.header(
-      { className: "app-header" },
-      html.div(
-        { className: "brand-row" },
-        html.span({ className: "brand-name" }, "outils"),
-        html.span({ className: "brand-badge" }, formatBuildLabel()),
-      ),
+    { className: "tool-view" },
+    html.div(
+      { className: "tool-header" },
       html.h1({ className: "page-title" }, "IPv4 CIDR Calculator"),
       html.p(
         { className: "page-subtitle" },
         "All calculations run locally in your browser. Inputs are never sent over the network.",
       ),
     ),
-    html.main(
+    html.div(
       { className: "calculator-main" },
       html.section(
         { className: "panel input-panel", "aria-labelledby": "input-heading" },
