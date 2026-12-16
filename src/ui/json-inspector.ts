@@ -3,10 +3,10 @@ import { computed, dom, html, signal, Text, When } from "chico";
 import {
   collectAllPaths,
   collectCollapsiblePaths,
-  formatJson,
+  formatJsonText,
   formatPrimitiveValue,
   type JsonTreeNode,
-  minifyJson,
+  minifyJsonText,
   parseJson,
   serializeNodeForCopy,
   summarizeContainer,
@@ -349,7 +349,7 @@ export function JsonInspector(): HTMLElement {
               disabled: isInvalidJson,
               onclick: () => {
                 const result = parsed.get();
-                if (result.ok) replaceRawInput(formatJson(result.value, 2));
+                if (result.ok) replaceRawInput(formatJsonText(result.rawText, 2));
               },
             },
             "Format (2)",
@@ -361,7 +361,7 @@ export function JsonInspector(): HTMLElement {
               disabled: isInvalidJson,
               onclick: () => {
                 const result = parsed.get();
-                if (result.ok) replaceRawInput(formatJson(result.value, 4));
+                if (result.ok) replaceRawInput(formatJsonText(result.rawText, 4));
               },
             },
             "Format (4)",
@@ -373,7 +373,7 @@ export function JsonInspector(): HTMLElement {
               disabled: isInvalidJson,
               onclick: () => {
                 const result = parsed.get();
-                if (result.ok) replaceRawInput(minifyJson(result.value));
+                if (result.ok) replaceRawInput(minifyJsonText(result.rawText));
               },
             },
             "Minify",
@@ -461,7 +461,9 @@ export function JsonInspector(): HTMLElement {
                     className: "tool-btn",
                     onclick: () => {
                       const result = parsed.get();
-                      if (result.ok) void copyText("formatted JSON", formatJson(result.value, 2));
+                      if (result.ok) {
+                        void copyText("formatted JSON", formatJsonText(result.rawText, 2));
+                      }
                     },
                   },
                   "Copy formatted",
@@ -474,7 +476,7 @@ export function JsonInspector(): HTMLElement {
                     className: "tool-btn",
                     onclick: () => {
                       const result = parsed.get();
-                      if (result.ok) void copyText("minified JSON", minifyJson(result.value));
+                      if (result.ok) void copyText("minified JSON", minifyJsonText(result.rawText));
                     },
                   },
                   "Copy minified",

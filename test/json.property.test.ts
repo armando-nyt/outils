@@ -4,9 +4,11 @@ import {
   buildJsonTree,
   collectCollapsiblePaths,
   formatJson,
+  formatJsonText,
   type JsonTreeNode,
   type JsonValue,
   minifyJson,
+  minifyJsonText,
   parseJson,
   utf8ByteLength,
 } from "../src/json/index.js";
@@ -71,6 +73,17 @@ describe("JSON module property-based invariants", () => {
         const allCollapsible = collectCollapsiblePaths(tree, 0);
         const depth1Collapsible = collectCollapsiblePaths(tree, 1);
         expect(depth1Collapsible.length).toBeLessThanOrEqual(allCollapsible.length);
+      }),
+    );
+  });
+
+  test("formatJsonText and minifyJsonText are idempotent and preserve exact minified text", () => {
+    fc.assert(
+      fc.property(fc.json(), (jsonText) => {
+        const formatted = formatJsonText(jsonText, 2);
+        const minified = minifyJsonText(formatted);
+        expect(minified).toBe(minifyJsonText(jsonText));
+        expect(formatJsonText(minified, 2)).toBe(formatted);
       }),
     );
   });

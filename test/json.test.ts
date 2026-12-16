@@ -5,8 +5,10 @@ import {
   collectCollapsiblePaths,
   formatJson,
   formatJsonPath,
+  formatJsonText,
   formatPrimitiveValue,
   minifyJson,
+  minifyJsonText,
   parseJson,
   serializeNodeForCopy,
   summarizeContainer,
@@ -129,12 +131,42 @@ describe("tree helpers", () => {
   });
 });
 
-describe("formatJson, minifyJson, and utf8ByteLength", () => {
+describe("formatJson, minifyJson, formatJsonText, minifyJsonText, and utf8ByteLength", () => {
   test("formats with configurable indent and minifies", () => {
     const value = { a: 1, b: [true, "x"] };
     expect(formatJson(value, 2)).toBe('{\n  "a": 1,\n  "b": [\n    true,\n    "x"\n  ]\n}');
     expect(formatJson(value, "\t")).toBe('{\n\t"a": 1,\n\t"b": [\n\t\ttrue,\n\t\t"x"\n\t]\n}');
     expect(minifyJson(value)).toBe('{"a":1,"b":[true,"x"]}');
+  });
+
+  test("preserves exact 64-bit integer digits and string contents in formatJsonText, minifyJsonText, and tree", () => {
+    const literal = '{"id":9007199254740993}';
+    const formatted = formatJsonText(literal, 2);
+    expect(formatted).toBe('{\n  "id": 9007199254740993\n}');
+    expect(minifyJsonText(formatted)).toBe('{"id":9007199254740993}');
+
+    const parsed = parseJson(literal);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const idNode = parsed.tree.children[0];
+    expect(idNode?.path).toBe("$.id");
+    expect(idNode && formatPrimitiveValue(idNode)).toBe("9007199254740993");
+    expect(idNode && serializeNodeForCopy(idNode)).toBe("9007199254740993");
+    expect(serializeNodeForCopy(parsed.tree)).toBe('{\n  "id": 9007199254740993\n}');
+
+    // Whitespace and escape sequences inside strings remain untouched
+    const withEscapes = '{"msg":  "a : [1, 2] \\"quoted\\" \\\\ end" , "empty": {} }';
+    expect(minifyJsonText(withEscapes)).toBe(
+      '{"msg":"a : [1, 2] \\"quoted\\" \\\\ end","empty":{}}',
+    );
+    expect(formatJsonText(withEscapes, 2)).toBe(
+      '{\n  "msg": "a : [1, 2] \\"quoted\\" \\\\ end",\n  "empty": {}\n}',
+    );
+
+    // Invalid JSON is still rejected
+    expect(() => formatJsonText('{"id": }', 2)).toThrow(SyntaxError);
+    expect(() => minifyJsonText('{"id": }')).toThrow(SyntaxError);
   });
 
   test("counts UTF-8 bytes accurately for ASCII, accented, CJK, and emoji characters", () => {

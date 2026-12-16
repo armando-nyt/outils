@@ -209,6 +209,54 @@ describe("JsonInspector UI", () => {
     expect(textarea.value).toBe("");
   });
 
+  test("preserves exact precision for 64-bit integers across Format, Minify, tree display, and Copy", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    mounted = dom.mount(container, JsonInspector());
+
+    const textarea = container.querySelector<HTMLTextAreaElement>("#json-input");
+    if (!textarea) throw new Error("Missing JSON textarea");
+
+    // Literal JSON text with integer > Number.MAX_SAFE_INTEGER (9007199254740991)
+    const rawLiteral = '{"id":9007199254740993}';
+    setTextareaValue(textarea, rawLiteral);
+
+    // Tree displays original digits, not rounded 9007199254740992
+    const idNode = container.querySelector<HTMLElement>('[data-path="$.id"]');
+    expect(idNode?.querySelector(".json-value")?.textContent).toBe("9007199254740993");
+
+    // Format preserves original digits
+    findButtonByText(container, "Format (2)").click();
+    expect(textarea.value).toBe('{\n  "id": 9007199254740993\n}');
+
+    // Minify preserves original digits
+    findButtonByText(container, "Minify").click();
+    expect(textarea.value).toBe('{"id":9007199254740993}');
+
+    // Copy formatted preserves original digits
+    findButtonByText(container, "Copy formatted").click();
+    await vi.waitFor(() => {
+      expect(writeText).toHaveBeenLastCalledWith('{\n  "id": 9007199254740993\n}');
+    });
+
+    // Copy minified preserves original digits
+    findButtonByText(container, "Copy minified").click();
+    await vi.waitFor(() => {
+      expect(writeText).toHaveBeenLastCalledWith('{"id":9007199254740993}');
+    });
+
+    // Copy single numeric node value preserves original digits
+    const updatedIdNode = container.querySelector<HTMLElement>('[data-path="$.id"]');
+    findButtonByText(updatedIdNode as ParentNode, "Copy").click();
+    await vi.waitFor(() => {
+      expect(writeText).toHaveBeenLastCalledWith("9007199254740993");
+    });
+  });
+
   test("copies node path to clipboard", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {

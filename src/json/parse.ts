@@ -9,6 +9,98 @@ import type {
 
 const IDENTIFIER_KEY_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
+type TokenKind = "punct" | "string" | "number" | "boolean" | "null";
+
+type JsonToken = {
+  kind: TokenKind;
+  raw: string;
+  start: number;
+  end: number;
+};
+
+function isWhitespace(code: number): boolean {
+  return code === 0x20 || code === 0x09 || code === 0x0a || code === 0x0d;
+}
+
+function tokenizeValidJson(input: string): JsonToken[] {
+  const tokens: JsonToken[] = [];
+  const length = input.length;
+  let i = 0;
+
+  while (i < length) {
+    const code = input.charCodeAt(i);
+    if (isWhitespace(code)) {
+      i += 1;
+      continue;
+    }
+
+    const ch = input[i];
+
+    // Structural punctuation
+    if (ch === "{" || ch === "}" || ch === "[" || ch === "]" || ch === ":" || ch === ",") {
+      tokens.push({ kind: "punct", raw: ch, start: i, end: i + 1 });
+      i += 1;
+      continue;
+    }
+
+    // String literal
+    if (ch === '"') {
+      const start = i;
+      i += 1;
+      while (i < length) {
+        const current = input[i];
+        if (current === "\\") {
+          i += 2;
+        } else if (current === '"') {
+          i += 1;
+          break;
+        } else {
+          i += 1;
+        }
+      }
+      tokens.push({ kind: "string", raw: input.slice(start, i), start, end: i });
+      continue;
+    }
+
+    // Literals: true, false, null
+    if (input.startsWith("true", i)) {
+      tokens.push({ kind: "boolean", raw: "true", start: i, end: i + 4 });
+      i += 4;
+      continue;
+    }
+    if (input.startsWith("false", i)) {
+      tokens.push({ kind: "boolean", raw: "false", start: i, end: i + 5 });
+      i += 5;
+      continue;
+    }
+    if (input.startsWith("null", i)) {
+      tokens.push({ kind: "null", raw: "null", start: i, end: i + 4 });
+      i += 4;
+      continue;
+    }
+
+    // Number literal
+    const start = i;
+    while (i < length) {
+      const c = input[i];
+      if (
+        c === undefined ||
+        isWhitespace(input.charCodeAt(i)) ||
+        c === "," ||
+        c === "]" ||
+        c === "}" ||
+        c === ":"
+      ) {
+        break;
+      }
+      i += 1;
+    }
+    tokens.push({ kind: "number", raw: input.slice(start, i), start, end: i });
+  }
+
+  return tokens;
+}
+
 export function formatJsonPath(parentPath: string, key: string | number): string {
   if (typeof key === "number") {
     return `${parentPath}[${key}]`;
@@ -42,83 +134,158 @@ export function utf8ByteLength(input: string): number {
   return bytes;
 }
 
-function getKind(value: JsonValue): JsonNodeKind {
-  if (value === null) return "null";
-  if (Array.isArray(value)) return "array";
-  switch (typeof value) {
-    case "object":
-      return "object";
-    case "string":
-      return "string";
-    case "number":
-      return "number";
-    case "boolean":
-      return "boolean";
+function buildTreeFromTokens(
+  input: string,
+  tokens: JsonToken[],
+): { tree: JsonTreeNode; stats: Omit<JsonStats, "byteLength"> } {
+  let cursor = 0;
+  let totalNodes = 0;
+  let maxDepth = 0;
+
+  function parseNode(path: string, key: string | number | null, depth: number): JsonTreeNode {
+    totalNodes += 1;
+    if (depth > maxDepth) {
+      maxDepth = depth;
+    }
+
+    const token = tokens[cursor];
+    if (!token) {
+      throw new SyntaxError("Unexpected end of JSON input");
+    }
+
+    if (token.kind === "punct" && token.raw === "{") {
+      const start = token.start;
+      cursor += 1;
+      const children: JsonTreeNode[] = [];
+      const obj: Record<string, JsonValue> = {};
+
+      if (tokens[cursor]?.raw === "}") {
+        const end = tokens[cursor]?.end ?? start + 2;
+        cursor += 1;
+        return {
+          path,
+          key,
+          kind: "object",
+          depth,
+          value: obj,
+          rawText: input.slice(start, end),
+          children,
+        };
+      }
+
+      while (cursor < tokens.length) {
+        const keyToken = tokens[cursor];
+        if (keyToken?.kind !== "string") {
+          throw new SyntaxError("Expected string key");
+        }
+        const entryKey = JSON.parse(keyToken.raw) as string;
+        cursor += 1; // key
+        cursor += 1; // ':'
+        const child = parseNode(formatJsonPath(path, entryKey), entryKey, depth + 1);
+        children.push(child);
+        obj[entryKey] = child.value;
+
+        const sep = tokens[cursor];
+        if (sep?.raw === ",") {
+          cursor += 1;
+          continue;
+        }
+        if (sep?.raw === "}") {
+          const end = sep.end;
+          cursor += 1;
+          return {
+            path,
+            key,
+            kind: "object",
+            depth,
+            value: obj,
+            rawText: input.slice(start, end),
+            children,
+          };
+        }
+        break;
+      }
+
+      throw new SyntaxError("Unterminated object");
+    }
+
+    if (token.kind === "punct" && token.raw === "[") {
+      const start = token.start;
+      cursor += 1;
+      const children: JsonTreeNode[] = [];
+      const arr: JsonValue[] = [];
+
+      if (tokens[cursor]?.raw === "]") {
+        const end = tokens[cursor]?.end ?? start + 2;
+        cursor += 1;
+        return {
+          path,
+          key,
+          kind: "array",
+          depth,
+          value: arr,
+          rawText: input.slice(start, end),
+          children,
+        };
+      }
+
+      let index = 0;
+      while (cursor < tokens.length) {
+        const child = parseNode(formatJsonPath(path, index), index, depth + 1);
+        children.push(child);
+        arr.push(child.value);
+        index += 1;
+
+        const sep = tokens[cursor];
+        if (sep?.raw === ",") {
+          cursor += 1;
+          continue;
+        }
+        if (sep?.raw === "]") {
+          const end = sep.end;
+          cursor += 1;
+          return {
+            path,
+            key,
+            kind: "array",
+            depth,
+            value: arr,
+            rawText: input.slice(start, end),
+            children,
+          };
+        }
+        break;
+      }
+
+      throw new SyntaxError("Unterminated array");
+    }
+
+    cursor += 1;
+    const kind: JsonNodeKind = token.kind as JsonNodeKind;
+    const value = JSON.parse(token.raw) as JsonValue;
+    return {
+      path,
+      key,
+      kind,
+      depth,
+      value,
+      rawText: token.raw,
+      children: [],
+    };
   }
+
+  return {
+    tree: parseNode("$", null, 0),
+    stats: { totalNodes, maxDepth },
+  };
 }
 
 export function buildJsonTree(value: JsonValue): {
   tree: JsonTreeNode;
   stats: Omit<JsonStats, "byteLength">;
 } {
-  let totalNodes = 0;
-  let maxDepth = 0;
-
-  function visit(
-    current: JsonValue,
-    path: string,
-    key: string | number | null,
-    depth: number,
-  ): JsonTreeNode {
-    totalNodes += 1;
-    if (depth > maxDepth) {
-      maxDepth = depth;
-    }
-
-    const kind = getKind(current);
-
-    if (kind === "array") {
-      const items = current as JsonValue[];
-      return {
-        path,
-        key,
-        kind,
-        depth,
-        value: current,
-        children: items.map((item, index) =>
-          visit(item, formatJsonPath(path, index), index, depth + 1),
-        ),
-      };
-    }
-
-    if (kind === "object") {
-      const entries = Object.entries(current as Record<string, JsonValue>);
-      return {
-        path,
-        key,
-        kind,
-        depth,
-        value: current,
-        children: entries.map(([childKey, childValue]) =>
-          visit(childValue, formatJsonPath(path, childKey), childKey, depth + 1),
-        ),
-      };
-    }
-
-    return {
-      path,
-      key,
-      kind,
-      depth,
-      value: current,
-      children: [],
-    };
-  }
-
-  return {
-    tree: visit(value, "$", null, 0),
-    stats: { totalNodes, maxDepth },
-  };
+  const serialized = JSON.stringify(value);
+  return buildTreeFromTokens(serialized, tokenizeValidJson(serialized));
 }
 
 export function collectAllPaths(node: JsonTreeNode): Set<string> {
@@ -167,14 +334,59 @@ export function summarizeContainer(node: JsonTreeNode): string {
 }
 
 export function formatPrimitiveValue(node: JsonTreeNode): string {
-  if (node.kind === "string") return JSON.stringify(node.value);
-  if (node.kind === "null") return "null";
-  return String(node.value);
+  return node.rawText;
+}
+
+export function formatJsonText(input: string, indent: number | "\t" = 2): string {
+  JSON.parse(input);
+  const tokens = tokenizeValidJson(input);
+  const indentUnit = typeof indent === "number" ? " ".repeat(indent) : indent;
+  const parts: string[] = [];
+  let depth = 0;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (!token) continue;
+    const next = tokens[i + 1];
+
+    if (token.kind === "punct") {
+      if (token.raw === "{" || token.raw === "[") {
+        const closing = token.raw === "{" ? "}" : "]";
+        if (next?.kind === "punct" && next.raw === closing) {
+          parts.push(token.raw, closing);
+          i += 1;
+        } else {
+          depth += 1;
+          parts.push(token.raw, "\n", indentUnit.repeat(depth));
+        }
+      } else if (token.raw === "}" || token.raw === "]") {
+        depth -= 1;
+        parts.push("\n", indentUnit.repeat(depth), token.raw);
+      } else if (token.raw === ",") {
+        parts.push(",\n", indentUnit.repeat(depth));
+      } else if (token.raw === ":") {
+        parts.push(": ");
+      }
+    } else {
+      parts.push(token.raw);
+    }
+  }
+
+  return parts.join("");
+}
+
+export function minifyJsonText(input: string): string {
+  JSON.parse(input);
+  const tokens = tokenizeValidJson(input);
+  return tokens.map((token) => token.raw).join("");
 }
 
 export function serializeNodeForCopy(node: JsonTreeNode): string {
   if (node.kind === "string") return String(node.value);
-  return formatJson(node.value, 2);
+  if (node.kind === "object" || node.kind === "array") {
+    return formatJsonText(node.rawText, 2);
+  }
+  return node.rawText;
 }
 
 function offsetToLineColumn(input: string, offset: number): { line: number; column: number } {
@@ -230,10 +442,12 @@ export function parseJson(input: string): JsonParseResult {
 
   try {
     const value = JSON.parse(input) as JsonValue;
-    const { tree, stats } = buildJsonTree(value);
+    const tokens = tokenizeValidJson(input);
+    const { tree, stats } = buildTreeFromTokens(input, tokens);
     return {
       ok: true,
       value,
+      rawText: input,
       tree,
       stats: {
         ...stats,

@@ -9,6 +9,7 @@ export type JsonTreeNode = {
   kind: JsonNodeKind;
   depth: number;
   value: JsonValue;
+  rawText: string;
   children: JsonTreeNode[];
 };
 
@@ -25,5 +26,5 @@ export type JsonParseError = {
 };
 
 export type JsonParseResult =
-  | { ok: true; value: JsonValue; tree: JsonTreeNode; stats: JsonStats }
+  | { ok: true; value: JsonValue; rawText: string; tree: JsonTreeNode; stats: JsonStats }
   | { ok: false; error: JsonParseError };
