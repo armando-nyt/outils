@@ -1,10 +1,14 @@
+import type { Readable, Signal } from "chico";
 import { computed, dom, html, signal, Text, When } from "chico";
 import {
+  collectAllPaths,
   collectCollapsiblePaths,
   formatJson,
+  formatPrimitiveValue,
   type JsonTreeNode,
   minifyJson,
   parseJson,
+  serializeNodeForCopy,
   summarizeContainer,
 } from "../json/index.js";
 import { copyToClipboard } from "./clipboard.js";
@@ -43,10 +47,32 @@ function formatByteSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function formatPrimitiveValue(node: JsonTreeNode): string {
-  if (node.kind === "string") return JSON.stringify(node.value);
-  if (node.kind === "null") return "null";
-  return String(node.value);
+function togglePath(target: Signal<ReadonlySet<string>>, path: string): void {
+  const next = new Set(target.get());
+  if (next.has(path)) {
+    next.delete(path);
+  } else {
+    next.add(path);
+  }
+  target.set(next);
+}
+
+function prunePathSet(target: Signal<ReadonlySet<string>>, validPaths: ReadonlySet<string>): void {
+  const current = target.get();
+  if (current.size === 0) return;
+
+  let changed = false;
+  const next = new Set<string>();
+  for (const path of current) {
+    if (validPaths.has(path)) {
+      next.add(path);
+    } else {
+      changed = true;
+    }
+  }
+  if (changed) {
+    target.set(next);
+  }
 }
 
 export function JsonInspector(): HTMLElement {
@@ -58,6 +84,7 @@ export function JsonInspector(): HTMLElement {
   const copyError = signal("");
   let statusTimer: ReturnType<typeof setTimeout> | null = null;
   let copyRequestId = 0;
+  let textareaEl: HTMLTextAreaElement | null = null;
 
   function showStatus(message: string): void {
     if (statusTimer !== null) {
@@ -97,20 +124,15 @@ export function JsonInspector(): HTMLElement {
 
   const parsed = computed(() => parseJson(rawInput.get()));
   const hasValidJson = computed(() => parsed.get().ok);
-  const showInputPanel = computed(() => !cleanView.get());
-  const showTreeControls = computed(() => !cleanView.get());
+  const isInvalidJson = computed(() => !hasValidJson.get());
+  const showControls = computed(() => !cleanView.get());
   const hasMaskedValues = computed(() => maskedPaths.get().size > 0);
   const hasCopyError = computed(() => copyError.get().length > 0);
   const hasStatusMessage = computed(() => statusMessage.get().length > 0);
 
   const errorMessage = computed(() => {
     const result = parsed.get();
-    if (result.ok) return "";
-    const { message, line, column } = result.error;
-    if (line !== undefined && column !== undefined) {
-      return `${message} (line ${line}, column ${column})`;
-    }
-    return message;
+    return result.ok ? "" : result.error.message;
   });
 
   const statsLabel = computed(() => {
@@ -120,26 +142,6 @@ export function JsonInspector(): HTMLElement {
     const nodeWord = totalNodes === 1 ? "node" : "nodes";
     return `${totalNodes.toLocaleString("en-US")} ${nodeWord} · depth ${maxDepth} · ${formatByteSize(byteLength)}`;
   });
-
-  function toggleCollapse(path: string): void {
-    const next = new Set(collapsedPaths.get());
-    if (next.has(path)) {
-      next.delete(path);
-    } else {
-      next.add(path);
-    }
-    collapsedPaths.set(next);
-  }
-
-  function toggleMask(path: string): void {
-    const next = new Set(maskedPaths.get());
-    if (next.has(path)) {
-      next.delete(path);
-    } else {
-      next.add(path);
-    }
-    maskedPaths.set(next);
-  }
 
   function setCollapsedMinDepth(minDepth: number | null): void {
     const result = parsed.get();
@@ -151,10 +153,7 @@ export function JsonInspector(): HTMLElement {
     collapsedPaths.set(new Set(collectCollapsiblePaths(result.tree, minDepth)));
   }
 
-  function renderNodeActions(node: JsonTreeNode): HTMLElement {
-    const isPrimitive = node.kind !== "object" && node.kind !== "array";
-    const isMasked = computed(() => maskedPaths.get().has(node.path));
-
+  function renderNodeActions(node: JsonTreeNode, isMasked?: Readable<boolean>): HTMLElement {
     return html.span(
       { className: "json-node-actions" },
       html.button(
@@ -178,14 +177,12 @@ export function JsonInspector(): HTMLElement {
           "aria-label": `Copy value at ${node.path}`,
           onclick: (event: Event) => {
             event.stopPropagation();
-            const serialized =
-              node.kind === "string" ? String(node.value) : formatJson(node.value, 2);
-            void copyText("value", serialized);
+            void copyText("value", serializeNodeForCopy(node));
           },
         },
         "Copy",
       ),
-      isPrimitive
+      isMasked
         ? html.button(
             {
               type: "button",
@@ -196,7 +193,7 @@ export function JsonInspector(): HTMLElement {
               "aria-pressed": computed(() => (isMasked.get() ? "true" : "false")),
               onclick: (event: Event) => {
                 event.stopPropagation();
-                toggleMask(node.path);
+                togglePath(maskedPaths, node.path);
               },
             },
             Text(computed(() => (isMasked.get() ? "Unmask" : "Mask"))),
@@ -205,60 +202,43 @@ export function JsonInspector(): HTMLElement {
     );
   }
 
-  function renderKeyPrefix(node: JsonTreeNode): HTMLElement | null {
+  function renderKeyPrefix(node: JsonTreeNode): Array<HTMLElement> | HTMLElement | null {
     if (node.key === null) return null;
     if (typeof node.key === "number") {
       return html.span({ className: "json-index" }, `${node.key}: `);
     }
-    return html.span(
-      { className: "json-key-wrap" },
+    return [
       html.span({ className: "json-key" }, JSON.stringify(node.key)),
       html.span({ className: "json-punct" }, ": "),
-    );
+    ];
   }
 
   function renderJsonNode(node: JsonTreeNode, isLast: boolean): HTMLElement {
-    const trailingComma = isLast ? null : html.span({ className: "json-punct" }, ",");
+    const createComma = () => (isLast ? null : html.span({ className: "json-punct" }, ","));
     const isContainer = node.kind === "object" || node.kind === "array";
 
-    if (!isContainer || node.childCount === 0) {
-      if (isContainer) {
-        return html.div(
-          {
-            className: "json-node json-leaf",
-            role: "treeitem",
-            "data-path": node.path,
-          },
-          html.div(
-            { className: "json-row" },
-            html.span({ className: "json-toggle-spacer", "aria-hidden": "true" }),
-            renderKeyPrefix(node),
-            html.span({ className: "json-punct" }, summarizeContainer(node)),
-            trailingComma,
-            renderNodeActions(node),
-          ),
-        );
-      }
-
-      const isMasked = computed(() => maskedPaths.get().has(node.path));
-      const renderedText = computed(() => (isMasked.get() ? '"•••"' : formatPrimitiveValue(node)));
-      const valueClass = computed(() =>
-        isMasked.get() ? "json-value is-masked" : `json-value is-${node.kind}`,
-      );
+    if (!isContainer || node.children.length === 0) {
+      const isMasked = isContainer ? undefined : computed(() => maskedPaths.get().has(node.path));
+      const valueEl = isContainer
+        ? html.span({ className: "json-punct" }, summarizeContainer(node))
+        : html.span(
+            {
+              className: computed(() =>
+                isMasked?.get() ? "json-value is-masked" : `json-value is-${node.kind}`,
+              ),
+            },
+            Text(computed(() => (isMasked?.get() ? '"•••"' : formatPrimitiveValue(node)))),
+          );
 
       return html.div(
-        {
-          className: "json-node json-leaf",
-          role: "treeitem",
-          "data-path": node.path,
-        },
+        { "data-path": node.path },
         html.div(
           { className: "json-row" },
           html.span({ className: "json-toggle-spacer", "aria-hidden": "true" }),
           renderKeyPrefix(node),
-          html.span({ className: valueClass }, Text(renderedText)),
-          trailingComma,
-          renderNodeActions(node),
+          valueEl,
+          createComma(),
+          renderNodeActions(node, isMasked),
         ),
       );
     }
@@ -270,14 +250,7 @@ export function JsonInspector(): HTMLElement {
     const disclosureGlyph = computed(() => (isCollapsed.get() ? "▸" : "▾"));
 
     return html.div(
-      {
-        className: computed(() =>
-          isCollapsed.get() ? "json-node json-branch is-collapsed" : "json-node json-branch",
-        ),
-        role: "treeitem",
-        "aria-expanded": computed(() => (isCollapsed.get() ? "false" : "true")),
-        "data-path": node.path,
-      },
+      { "data-path": node.path },
       html.div(
         { className: "json-row" },
         html.button(
@@ -288,7 +261,7 @@ export function JsonInspector(): HTMLElement {
             "aria-label": computed(() =>
               isCollapsed.get() ? `Expand ${node.path}` : `Collapse ${node.path}`,
             ),
-            onclick: () => toggleCollapse(node.path),
+            onclick: () => togglePath(collapsedPaths, node.path),
           },
           Text(disclosureGlyph),
         ),
@@ -299,17 +272,17 @@ export function JsonInspector(): HTMLElement {
             {
               type: "button",
               className: "json-collapsed-summary",
-              onclick: () => toggleCollapse(node.path),
+              onclick: () => togglePath(collapsedPaths, node.path),
             },
             summarizeContainer(node),
           ),
         ),
-        When(isCollapsed, () => trailingComma),
+        When(isCollapsed, createComma),
         renderNodeActions(node),
       ),
       When(isExpanded, () =>
         html.div(
-          { className: "json-children", role: "group" },
+          { className: "json-children" },
           node.children.map((child, idx) =>
             renderJsonNode(child, idx === node.children.length - 1),
           ),
@@ -320,28 +293,11 @@ export function JsonInspector(): HTMLElement {
           { className: "json-close-row" },
           html.span({ className: "json-toggle-spacer", "aria-hidden": "true" }),
           html.span({ className: "json-punct" }, closeBrace),
-          trailingComma,
+          createComma(),
         ),
       ),
     );
   }
-
-  const textarea = html.textarea({
-    id: "json-input",
-    className: computed(() => (errorMessage.get() ? "json-textarea is-invalid" : "json-textarea")),
-    value: rawInput.get(),
-    rows: 10,
-    spellcheck: false,
-    autocomplete: "off",
-    placeholder: 'Paste JSON here, e.g. {"service": "outils", "items": [1, 2, 3]}',
-    "aria-invalid": computed(() => (errorMessage.get() ? "true" : "false")),
-    "aria-describedby": "json-error",
-    oninput: (event: Event) => {
-      const target = event.currentTarget as HTMLTextAreaElement;
-      clearStatus();
-      rawInput.set(target.value);
-    },
-  });
 
   function replaceRawInput(nextText: string, resetTreeState = false): void {
     clearStatus();
@@ -350,10 +306,102 @@ export function JsonInspector(): HTMLElement {
       maskedPaths.set(new Set());
     }
     rawInput.set(nextText);
-    textarea.value = nextText;
+    if (textareaEl) {
+      textareaEl.value = nextText;
+    }
   }
 
-  const treeHost = html.div({ className: "json-tree", role: "tree", "aria-label": "JSON tree" });
+  function createInputSection(): HTMLElement {
+    const textarea = html.textarea({
+      id: "json-input",
+      className: computed(() =>
+        errorMessage.get() ? "json-textarea is-invalid" : "json-textarea",
+      ),
+      value: rawInput.get(),
+      rows: 10,
+      spellcheck: false,
+      autocomplete: "off",
+      placeholder: 'Paste JSON here, e.g. {"service": "outils", "items": [1, 2, 3]}',
+      "aria-invalid": computed(() => (errorMessage.get() ? "true" : "false")),
+      "aria-describedby": "json-error",
+      oninput: (event: Event) => {
+        const target = event.currentTarget as HTMLTextAreaElement;
+        clearStatus();
+        rawInput.set(target.value);
+      },
+    });
+    textareaEl = textarea;
+
+    return html.section(
+      { className: "panel json-input-panel", "aria-labelledby": "json-input-heading" },
+      html.div(
+        { className: "panel-header" },
+        html.label(
+          { htmlFor: "json-input", id: "json-input-heading", className: "panel-title" },
+          "JSON input",
+        ),
+        html.div(
+          { className: "button-group" },
+          html.button(
+            {
+              type: "button",
+              className: "tool-btn",
+              disabled: isInvalidJson,
+              onclick: () => {
+                const result = parsed.get();
+                if (result.ok) replaceRawInput(formatJson(result.value, 2));
+              },
+            },
+            "Format (2)",
+          ),
+          html.button(
+            {
+              type: "button",
+              className: "tool-btn",
+              disabled: isInvalidJson,
+              onclick: () => {
+                const result = parsed.get();
+                if (result.ok) replaceRawInput(formatJson(result.value, 4));
+              },
+            },
+            "Format (4)",
+          ),
+          html.button(
+            {
+              type: "button",
+              className: "tool-btn",
+              disabled: isInvalidJson,
+              onclick: () => {
+                const result = parsed.get();
+                if (result.ok) replaceRawInput(minifyJson(result.value));
+              },
+            },
+            "Minify",
+          ),
+          html.button(
+            {
+              type: "button",
+              className: "tool-btn",
+              onclick: () => replaceRawInput(SAMPLE_JSON, true),
+            },
+            "Sample",
+          ),
+          html.button(
+            {
+              type: "button",
+              className: "tool-btn",
+              onclick: () => replaceRawInput("", true),
+            },
+            "Clear",
+          ),
+        ),
+      ),
+      textarea,
+      html.p({ id: "json-error", className: "field-error", role: "alert" }, Text(errorMessage)),
+    );
+  }
+
+  const treeHost = html.div({ className: "json-tree", "aria-label": "JSON tree" });
   let mountedTree: Node | Node[] | null = null;
 
   function syncTree(): void {
@@ -363,6 +411,11 @@ export function JsonInspector(): HTMLElement {
       mountedTree = null;
     }
     if (!result.ok) return;
+
+    const validPaths = collectAllPaths(result.tree);
+    prunePathSet(maskedPaths, validPaths);
+    prunePathSet(collapsedPaths, validPaths);
+
     mountedTree = dom.mount(treeHost, renderJsonNode(result.tree, true));
   }
 
@@ -373,7 +426,7 @@ export function JsonInspector(): HTMLElement {
     {
       className: computed(() => (cleanView.get() ? "tool-view is-clean-view" : "tool-view")),
     },
-    When(showInputPanel, () =>
+    When(showControls, () =>
       html.div(
         { className: "tool-header" },
         html.h1({ className: "page-title" }, "JSON Inspector"),
@@ -384,76 +437,8 @@ export function JsonInspector(): HTMLElement {
       ),
     ),
     html.div(
-      { className: "json-inspector-main" },
-      When(showInputPanel, () =>
-        html.section(
-          { className: "panel json-input-panel", "aria-labelledby": "json-input-heading" },
-          html.div(
-            { className: "panel-header" },
-            html.label(
-              { htmlFor: "json-input", id: "json-input-heading", className: "panel-title" },
-              "JSON input",
-            ),
-            html.div(
-              { className: "button-group" },
-              html.button(
-                {
-                  type: "button",
-                  className: "tool-btn",
-                  disabled: computed(() => !hasValidJson.get()),
-                  onclick: () => {
-                    const result = parsed.get();
-                    if (result.ok) replaceRawInput(formatJson(result.value, 2));
-                  },
-                },
-                "Format (2)",
-              ),
-              html.button(
-                {
-                  type: "button",
-                  className: "tool-btn",
-                  disabled: computed(() => !hasValidJson.get()),
-                  onclick: () => {
-                    const result = parsed.get();
-                    if (result.ok) replaceRawInput(formatJson(result.value, 4));
-                  },
-                },
-                "Format (4)",
-              ),
-              html.button(
-                {
-                  type: "button",
-                  className: "tool-btn",
-                  disabled: computed(() => !hasValidJson.get()),
-                  onclick: () => {
-                    const result = parsed.get();
-                    if (result.ok) replaceRawInput(minifyJson(result.value));
-                  },
-                },
-                "Minify",
-              ),
-              html.button(
-                {
-                  type: "button",
-                  className: "tool-btn",
-                  onclick: () => replaceRawInput(SAMPLE_JSON, true),
-                },
-                "Sample",
-              ),
-              html.button(
-                {
-                  type: "button",
-                  className: "tool-btn",
-                  onclick: () => replaceRawInput("", true),
-                },
-                "Clear",
-              ),
-            ),
-          ),
-          textarea,
-          html.p({ id: "json-error", className: "field-error", role: "alert" }, Text(errorMessage)),
-        ),
-      ),
+      { className: "results-stack" },
+      When(showControls, createInputSection),
       When(hasCopyError, () =>
         html.p({ className: "copy-error-note", role: "alert" }, Text(copyError)),
       ),
@@ -461,17 +446,15 @@ export function JsonInspector(): HTMLElement {
         html.section(
           { className: "panel json-tree-panel", "aria-labelledby": "json-tree-heading" },
           html.div(
-            { className: "panel-header json-tree-header" },
+            { className: "panel-header" },
             html.div(
               { className: "json-tree-title-group" },
               html.h2({ id: "json-tree-heading", className: "panel-title" }, "Tree view"),
-              When(showTreeControls, () =>
-                html.span({ className: "json-stats" }, Text(statsLabel)),
-              ),
+              When(showControls, () => html.span({ className: "json-stats" }, Text(statsLabel))),
             ),
             html.div(
               { className: "button-group" },
-              When(showTreeControls, () =>
+              When(showControls, () =>
                 html.button(
                   {
                     type: "button",
@@ -484,7 +467,7 @@ export function JsonInspector(): HTMLElement {
                   "Copy formatted",
                 ),
               ),
-              When(showTreeControls, () =>
+              When(showControls, () =>
                 html.button(
                   {
                     type: "button",
@@ -508,7 +491,7 @@ export function JsonInspector(): HTMLElement {
               ),
             ),
           ),
-          When(showTreeControls, () =>
+          When(showControls, () =>
             html.div(
               { className: "json-tree-toolbar", role: "toolbar", "aria-label": "Tree controls" },
               html.button(

@@ -1,11 +1,14 @@
 import { describe, expect, test } from "vitest";
 import {
   buildJsonTree,
+  collectAllPaths,
   collectCollapsiblePaths,
   formatJson,
   formatJsonPath,
+  formatPrimitiveValue,
   minifyJson,
   parseJson,
+  serializeNodeForCopy,
   summarizeContainer,
   utf8ByteLength,
 } from "../src/json/index.js";
@@ -30,10 +33,7 @@ describe("parseJson", () => {
 
     expect(result.tree.path).toBe("$");
     expect(result.tree.kind).toBe("object");
-    expect(result.tree.childCount).toBe(5);
-    expect(result.stats.objectCount).toBe(1);
-    expect(result.stats.arrayCount).toBe(1);
-    expect(result.stats.primitiveCount).toBe(6);
+    expect(result.tree.children).toHaveLength(5);
     expect(result.stats.totalNodes).toBe(8);
     expect(result.stats.maxDepth).toBe(2);
     expect(result.stats.byteLength).toBe(new TextEncoder().encode(input).byteLength);
@@ -60,7 +60,7 @@ describe("parseJson", () => {
     }
   });
 
-  test("returns clear errors for empty and malformed JSON", () => {
+  test("returns clear errors without duplicating line/column info", () => {
     const empty = parseJson("   ");
     expect(empty.ok).toBe(false);
     if (!empty.ok) {
@@ -71,6 +71,10 @@ describe("parseJson", () => {
     expect(invalid.ok).toBe(false);
     if (!invalid.ok) {
       expect(invalid.error.message.length).toBeGreaterThan(0);
+      expect(invalid.error.line).toBe(3);
+      expect(invalid.error.column).toBe(1);
+      // Should never duplicate line/column suffix
+      expect(invalid.error.message.match(/line\s+3/gi)).toHaveLength(1);
     }
 
     const truncated = parseJson('{"a": [1, 2');
@@ -89,8 +93,8 @@ describe("formatJsonPath", () => {
   });
 });
 
-describe("collectCollapsiblePaths and summarizeContainer", () => {
-  test("collects non-empty container paths filtered by minimum depth", () => {
+describe("tree helpers", () => {
+  test("collectCollapsiblePaths, collectAllPaths, and summarizeContainer", () => {
     const { tree } = buildJsonTree({
       a: { nested: [1, 2] },
       empty: {},
@@ -102,11 +106,26 @@ describe("collectCollapsiblePaths and summarizeContainer", () => {
     expect(collectCollapsiblePaths(tree, 2)).toEqual(["$.a.nested"]);
     expect(collectCollapsiblePaths(tree, 3)).toEqual([]);
 
+    expect(collectAllPaths(tree).has("$.a.nested[1]")).toBe(true);
+    expect(collectAllPaths(tree).has("$.missing")).toBe(false);
+
     expect(summarizeContainer(tree)).toBe("{ … 3 keys }");
     const firstChild = tree.children[0];
     expect(firstChild && summarizeContainer(firstChild)).toBe("{ … 1 key }");
     const nestedArr = firstChild?.children[0];
     expect(nestedArr && summarizeContainer(nestedArr)).toBe("[ … 2 items ]");
+  });
+
+  test("formatPrimitiveValue and serializeNodeForCopy", () => {
+    const { tree } = buildJsonTree({ text: "hello", count: 42, flag: true, none: null });
+    const [textNode, countNode, flagNode, nullNode] = tree.children;
+
+    expect(textNode && formatPrimitiveValue(textNode)).toBe('"hello"');
+    expect(textNode && serializeNodeForCopy(textNode)).toBe("hello");
+    expect(countNode && formatPrimitiveValue(countNode)).toBe("42");
+    expect(flagNode && formatPrimitiveValue(flagNode)).toBe("true");
+    expect(nullNode && formatPrimitiveValue(nullNode)).toBe("null");
+    expect(serializeNodeForCopy(tree)).toBe(formatJson(tree.value, 2));
   });
 });
 

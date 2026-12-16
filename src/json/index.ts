@@ -1,20 +1,20 @@
 export {
   buildJsonTree,
+  collectAllPaths,
   collectCollapsiblePaths,
   formatJson,
   formatJsonPath,
+  formatPrimitiveValue,
   minifyJson,
   parseJson,
+  serializeNodeForCopy,
   summarizeContainer,
   utf8ByteLength,
 } from "./parse.js";
 export type {
-  JsonArray,
   JsonNodeKind,
-  JsonObject,
   JsonParseError,
   JsonParseResult,
-  JsonPrimitive,
   JsonStats,
   JsonTreeNode,
   JsonValue,

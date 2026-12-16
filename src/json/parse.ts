@@ -63,9 +63,6 @@ export function buildJsonTree(value: JsonValue): {
 } {
   let totalNodes = 0;
   let maxDepth = 0;
-  let objectCount = 0;
-  let arrayCount = 0;
-  let primitiveCount = 0;
 
   function visit(
     current: JsonValue,
@@ -81,41 +78,33 @@ export function buildJsonTree(value: JsonValue): {
     const kind = getKind(current);
 
     if (kind === "array") {
-      arrayCount += 1;
       const items = current as JsonValue[];
-      const children = items.map((item, index) =>
-        visit(item, formatJsonPath(path, index), index, depth + 1),
-      );
       return {
         path,
         key,
         kind,
         depth,
         value: current,
-        children,
-        childCount: items.length,
+        children: items.map((item, index) =>
+          visit(item, formatJsonPath(path, index), index, depth + 1),
+        ),
       };
     }
 
     if (kind === "object") {
-      objectCount += 1;
-      const record = current as Record<string, JsonValue>;
-      const entries = Object.entries(record);
-      const children = entries.map(([childKey, childValue]) =>
-        visit(childValue, formatJsonPath(path, childKey), childKey, depth + 1),
-      );
+      const entries = Object.entries(current as Record<string, JsonValue>);
       return {
         path,
         key,
         kind,
         depth,
         value: current,
-        children,
-        childCount: entries.length,
+        children: entries.map(([childKey, childValue]) =>
+          visit(childValue, formatJsonPath(path, childKey), childKey, depth + 1),
+        ),
       };
     }
 
-    primitiveCount += 1;
     return {
       path,
       key,
@@ -123,29 +112,34 @@ export function buildJsonTree(value: JsonValue): {
       depth,
       value: current,
       children: [],
-      childCount: 0,
     };
   }
 
-  const tree = visit(value, "$", null, 0);
-
   return {
-    tree,
-    stats: {
-      totalNodes,
-      maxDepth,
-      objectCount,
-      arrayCount,
-      primitiveCount,
-    },
+    tree: visit(value, "$", null, 0),
+    stats: { totalNodes, maxDepth },
   };
+}
+
+export function collectAllPaths(node: JsonTreeNode): Set<string> {
+  const paths = new Set<string>();
+
+  function walk(current: JsonTreeNode): void {
+    paths.add(current.path);
+    for (const child of current.children) {
+      walk(child);
+    }
+  }
+
+  walk(node);
+  return paths;
 }
 
 export function collectCollapsiblePaths(node: JsonTreeNode, minDepth = 0): string[] {
   const paths: string[] = [];
 
   function walk(current: JsonTreeNode): void {
-    if ((current.kind === "object" || current.kind === "array") && current.childCount > 0) {
+    if (current.children.length > 0) {
       if (current.depth >= minDepth) {
         paths.push(current.path);
       }
@@ -160,15 +154,27 @@ export function collectCollapsiblePaths(node: JsonTreeNode, minDepth = 0): strin
 }
 
 export function summarizeContainer(node: JsonTreeNode): string {
+  const count = node.children.length;
   if (node.kind === "object") {
-    if (node.childCount === 0) return "{ }";
-    return node.childCount === 1 ? "{ … 1 key }" : `{ … ${node.childCount} keys }`;
+    if (count === 0) return "{ }";
+    return count === 1 ? "{ … 1 key }" : `{ … ${count} keys }`;
   }
   if (node.kind === "array") {
-    if (node.childCount === 0) return "[ ]";
-    return node.childCount === 1 ? "[ … 1 item ]" : `[ … ${node.childCount} items ]`;
+    if (count === 0) return "[ ]";
+    return count === 1 ? "[ … 1 item ]" : `[ … ${count} items ]`;
   }
   return "";
+}
+
+export function formatPrimitiveValue(node: JsonTreeNode): string {
+  if (node.kind === "string") return JSON.stringify(node.value);
+  if (node.kind === "null") return "null";
+  return String(node.value);
+}
+
+export function serializeNodeForCopy(node: JsonTreeNode): string {
+  if (node.kind === "string") return String(node.value);
+  return formatJson(node.value, 2);
 }
 
 function offsetToLineColumn(input: string, offset: number): { line: number; column: number } {
@@ -186,21 +192,32 @@ function offsetToLineColumn(input: string, offset: number): { line: number; colu
   return { line, column };
 }
 
-function parseErrorLocation(input: string, message: string): { line?: number; column?: number } {
+function parseErrorLocation(
+  input: string,
+  message: string,
+): {
+  line?: number;
+  column?: number;
+  hasLineInMessage: boolean;
+} {
   const lineColMatch = /line\s+(\d+)\s+column\s+(\d+)/i.exec(message);
   if (lineColMatch?.[1] && lineColMatch[2]) {
     return {
       line: Number(lineColMatch[1]),
       column: Number(lineColMatch[2]),
+      hasLineInMessage: true,
     };
   }
 
   const posMatch = /position\s+(\d+)/i.exec(message);
   if (posMatch?.[1]) {
-    return offsetToLineColumn(input, Number(posMatch[1]));
+    return {
+      ...offsetToLineColumn(input, Number(posMatch[1])),
+      hasLineInMessage: false,
+    };
   }
 
-  return {};
+  return { hasLineInMessage: false };
 }
 
 export function parseJson(input: string): JsonParseResult {
@@ -226,8 +243,13 @@ export function parseJson(input: string): JsonParseResult {
   } catch (err) {
     const rawMessage = err instanceof Error ? err.message : "Invalid JSON.";
     const location = parseErrorLocation(input, rawMessage);
+    const formattedMessage =
+      !location.hasLineInMessage && location.line !== undefined && location.column !== undefined
+        ? `${rawMessage} (line ${location.line}, column ${location.column})`
+        : rawMessage;
+
     const error: JsonParseError = {
-      message: rawMessage,
+      message: formattedMessage,
       ...(location.line !== undefined ? { line: location.line } : {}),
       ...(location.column !== undefined ? { column: location.column } : {}),
     };

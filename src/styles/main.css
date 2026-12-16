@@ -205,6 +205,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 0.75rem;
   margin-bottom: 1rem;
 }
@@ -560,12 +561,6 @@ body {
 
 /* JSON Inspector */
 
-.json-inspector-main {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-}
-
 .button-group {
   display: flex;
   flex-wrap: wrap;
@@ -635,10 +630,6 @@ body {
 
 .json-input-panel .field-error {
   margin-top: 0.4rem;
-}
-
-.json-tree-header {
-  flex-wrap: wrap;
 }
 
 .json-tree-title-group {
@@ -810,6 +801,13 @@ body {
 .json-row:focus-within > .json-node-actions {
   opacity: 1;
   pointer-events: auto;
+}
+
+@media (hover: none) {
+  .json-node-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .json-mini-btn {

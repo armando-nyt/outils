@@ -10,30 +10,31 @@ export type ToolDefinition = {
   title: string;
 };
 
-export const CIDR_TOOL: ToolDefinition = {
+const DEFAULT_TOOL: ToolDefinition = {
   id: "cidr",
   path: "/cidr",
   label: "IPv4 CIDR",
   title: "outils — IPv4 CIDR Calculator",
 };
 
-export const JSON_TOOL: ToolDefinition = {
-  id: "json",
-  path: "/json",
-  label: "JSON Inspector",
-  title: "outils — JSON Inspector",
-};
-
-export const TOOLS: readonly ToolDefinition[] = [CIDR_TOOL, JSON_TOOL];
+export const TOOLS: readonly ToolDefinition[] = [
+  DEFAULT_TOOL,
+  {
+    id: "json",
+    path: "/json",
+    label: "JSON Inspector",
+    title: "outils — JSON Inspector",
+  },
+];
 
 export function resolveToolFromPath(pathname: string): ToolId {
   const normalized = pathname.replace(/\/+$/, "") || "/";
-  if (normalized === "/json") return "json";
-  return "cidr";
+  const match = TOOLS.find((tool) => tool.path === normalized);
+  return match ? match.id : DEFAULT_TOOL.id;
 }
 
-export function getToolDefinition(id: ToolId): ToolDefinition {
-  return id === "json" ? JSON_TOOL : CIDR_TOOL;
+function getToolDefinition(id: ToolId): ToolDefinition {
+  return TOOLS.find((tool) => tool.id === id) ?? DEFAULT_TOOL;
 }
 
 export type AppRouter = {

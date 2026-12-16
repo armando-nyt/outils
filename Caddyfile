@@ -29,8 +29,7 @@
   }
 
   handle {
-    @no_cache path / /cidr /json /index.html /version.json
-    header @no_cache Cache-Control "no-cache"
+    header Cache-Control "no-cache"
     try_files {path} /index.html
     file_server
   }

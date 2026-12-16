@@ -10,6 +10,14 @@ function setTextareaValue(el: HTMLTextAreaElement, value: string): void {
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
+function findButtonByText(root: ParentNode, label: string): HTMLButtonElement {
+  const button = Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find(
+    (el) => el.textContent === label,
+  );
+  if (!button) throw new Error(`Missing button "${label}"`);
+  return button;
+}
+
 describe("Router and multi-utility navigation", () => {
   let container: HTMLDivElement;
   let mounted: Node | Node[] | null = null;
@@ -41,7 +49,7 @@ describe("Router and multi-utility navigation", () => {
     expect(resolveToolFromPath("/unknown")).toBe("cidr");
   });
 
-  test("switches between IPv4 CIDR and JSON Inspector via navigation links", () => {
+  test("switches tools via links, handles popstate, and preserves modifier-key clicks", () => {
     router = createRouter();
     mounted = dom.mount(container, App(router));
 
@@ -49,11 +57,30 @@ describe("Router and multi-utility navigation", () => {
 
     const jsonLink = container.querySelector<HTMLAnchorElement>('a[href="/json"]');
     if (!jsonLink) throw new Error("Missing JSON Inspector nav link");
-    jsonLink.click();
 
+    // Modifier-key click should not intercept navigation
+    let interceptedByApp = false;
+    const stopJsdomNavigation = (event: Event) => {
+      interceptedByApp = event.defaultPrevented;
+      event.preventDefault();
+    };
+    container.addEventListener("click", stopJsdomNavigation);
+    const cmdClick = new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+    jsonLink.dispatchEvent(cmdClick);
+    container.removeEventListener("click", stopJsdomNavigation);
+    expect(interceptedByApp).toBe(false);
+    expect(window.location.pathname).toBe("/");
+
+    // Normal click navigates
+    jsonLink.click();
     expect(window.location.pathname).toBe("/json");
     expect(container.querySelector("h1")?.textContent).toBe("JSON Inspector");
     expect(jsonLink.getAttribute("aria-current")).toBe("page");
+
+    // Browser back/forward via popstate
+    window.history.replaceState(null, "", "/cidr");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(container.querySelector("h1")?.textContent).toBe("IPv4 CIDR Calculator");
   });
 });
 
@@ -90,32 +117,29 @@ describe("JsonInspector UI", () => {
     );
 
     const userNode = container.querySelector<HTMLElement>('[data-path="$.user"]');
-    expect(userNode?.getAttribute("aria-expanded")).toBe("true");
+    const userToggle = userNode?.querySelector<HTMLButtonElement>(".json-toggle");
+    expect(userToggle?.getAttribute("aria-expanded")).toBe("true");
     expect(container.querySelector('[data-path="$.user.name"]')).not.toBeNull();
 
     // Collapse $.user
-    const userToggle = userNode?.querySelector<HTMLButtonElement>(".json-toggle");
     userToggle?.click();
-
-    expect(userNode?.getAttribute("aria-expanded")).toBe("false");
+    expect(userToggle?.getAttribute("aria-expanded")).toBe("false");
     expect(container.querySelector('[data-path="$.user.name"]')).toBeNull();
     expect(userNode?.querySelector(".json-collapsed-summary")?.textContent).toBe("{ … 2 keys }");
 
     // Expand via clicking collapsed summary
     userNode?.querySelector<HTMLButtonElement>(".json-collapsed-summary")?.click();
-    expect(userNode?.getAttribute("aria-expanded")).toBe("true");
+    expect(userToggle?.getAttribute("aria-expanded")).toBe("true");
     expect(container.querySelector('[data-path="$.user.name"]')).not.toBeNull();
 
     // Collapse all via toolbar
-    const collapseAllBtn = Array.from(
-      container.querySelectorAll<HTMLButtonElement>(".json-tree-toolbar .preset-btn"),
-    ).find((b) => b.textContent === "Collapse all");
-    collapseAllBtn?.click();
-
-    expect(container.querySelector('[data-path="$"]')?.getAttribute("aria-expanded")).toBe("false");
+    findButtonByText(container, "Collapse all").click();
+    expect(
+      container.querySelector('[data-path="$"] .json-toggle')?.getAttribute("aria-expanded"),
+    ).toBe("false");
   });
 
-  test("masks primitive values for screenshots and toggles clean view", () => {
+  test("masks values, prunes stale masks on edit, and keeps textarea working after exiting Clean view", () => {
     mounted = dom.mount(container, JsonInspector());
 
     const textarea = container.querySelector<HTMLTextAreaElement>("#json-input");
@@ -126,38 +150,63 @@ describe("JsonInspector UI", () => {
     const apiKeyNode = container.querySelector<HTMLElement>('[data-path="$.apiKey"]');
     expect(apiKeyNode?.querySelector(".json-value")?.textContent).toBe('"top-secret-value"');
 
-    const maskBtn = Array.from(
-      apiKeyNode?.querySelectorAll<HTMLButtonElement>(".json-mini-btn") ?? [],
-    ).find((b) => b.textContent === "Mask");
-    maskBtn?.click();
-
+    findButtonByText(apiKeyNode as ParentNode, "Mask").click();
     expect(apiKeyNode?.querySelector(".json-value")?.textContent).toBe('"•••"');
+    expect(findButtonByText(container, "Unmask all")).toBeTruthy();
 
-    // Toggle Clean view hides input panel & toolbar
-    const cleanBtn = Array.from(container.querySelectorAll<HTMLButtonElement>(".tool-btn")).find(
-      (b) => b.textContent === "Clean view",
-    );
-    cleanBtn?.click();
-
+    // Enter Clean view -> hides input & toolbar while keeping masked tree
+    findButtonByText(container, "Clean view").click();
     expect(container.querySelector("#json-input")).toBeNull();
     expect(container.querySelector(".json-tree-toolbar")).toBeNull();
     expect(container.querySelector('[data-path="$.apiKey"] .json-value')?.textContent).toBe(
       '"•••"',
     );
+
+    // Exit Clean view -> textarea is live again and responds to edits
+    findButtonByText(container, "Exit clean view").click();
+    const restoredTextarea = container.querySelector<HTMLTextAreaElement>("#json-input");
+    if (!restoredTextarea) throw new Error("Missing restored JSON textarea");
+
+    setTextareaValue(restoredTextarea, JSON.stringify({ otherKey: "visible" }));
+    expect(container.querySelector('[data-path="$.otherKey"] .json-value')?.textContent).toBe(
+      '"visible"',
+    );
+    // Stale mask on $.apiKey was pruned so "Unmask all" is gone
+    const unmaskBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent === "Unmask all",
+    );
+    expect(unmaskBtn).toBeUndefined();
   });
 
-  test("shows actionable validation error and hides tree on invalid JSON", () => {
+  test("formats, minifies, clears, and recovers cleanly from invalid JSON", () => {
     mounted = dom.mount(container, JsonInspector());
 
     const textarea = container.querySelector<HTMLTextAreaElement>("#json-input");
     const errorEl = container.querySelector<HTMLElement>("#json-error");
     if (!textarea || !errorEl) throw new Error("Missing textarea or error element");
 
-    setTextareaValue(textarea, '{"broken": }');
+    setTextareaValue(textarea, '{"a":1,"b":[2,3]}');
+    findButtonByText(container, "Format (2)").click();
+    expect(textarea.value).toBe('{\n  "a": 1,\n  "b": [\n    2,\n    3\n  ]\n}');
 
+    findButtonByText(container, "Minify").click();
+    expect(textarea.value).toBe('{"a":1,"b":[2,3]}');
+
+    // Invalid JSON hides tree and shows error
+    setTextareaValue(textarea, '{"broken": }');
     expect(textarea.getAttribute("aria-invalid")).toBe("true");
     expect(errorEl.textContent?.length).toBeGreaterThan(0);
     expect(container.querySelector(".json-tree-panel")).toBeNull();
+
+    // Recovering to valid JSON remounts tree cleanly
+    setTextareaValue(textarea, '{"ok": true}');
+    expect(textarea.getAttribute("aria-invalid")).toBe("false");
+    expect(errorEl.textContent).toBe("");
+    expect(container.querySelector('[data-path="$.ok"] .json-value')?.textContent).toBe("true");
+
+    // Clear resets input
+    findButtonByText(container, "Clear").click();
+    expect(textarea.value).toBe("");
   });
 
   test("copies node path to clipboard", async () => {
@@ -174,10 +223,7 @@ describe("JsonInspector UI", () => {
     setTextareaValue(textarea, JSON.stringify({ meta: { id: 7 } }));
 
     const idNode = container.querySelector<HTMLElement>('[data-path="$.meta.id"]');
-    const pathBtn = Array.from(
-      idNode?.querySelectorAll<HTMLButtonElement>(".json-mini-btn") ?? [],
-    ).find((b) => b.textContent === "Path");
-    pathBtn?.click();
+    findButtonByText(idNode as ParentNode, "Path").click();
 
     await vi.waitFor(() => {
       expect(writeText).toHaveBeenCalledWith("$.meta.id");

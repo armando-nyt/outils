@@ -2,11 +2,28 @@ import { computed, html, When } from "chico";
 import { formatBuildLabel } from "../build-info.js";
 import { CidrCalculator } from "./cidr-calculator.js";
 import { JsonInspector } from "./json-inspector.js";
-import { type AppRouter, TOOLS } from "./router.js";
+import { type AppRouter, TOOLS, type ToolId } from "./router.js";
 
 export function App(router: AppRouter): HTMLElement {
   const isCidr = computed(() => router.activeTool.get() === "cidr");
   const isJson = computed(() => router.activeTool.get() === "json");
+
+  function onNavClick(toolId: ToolId): (event: Event) => void {
+    return (event: Event) => {
+      const mouseEvent = event as MouseEvent;
+      if (
+        mouseEvent.metaKey ||
+        mouseEvent.ctrlKey ||
+        mouseEvent.shiftKey ||
+        mouseEvent.altKey ||
+        mouseEvent.button !== 0
+      ) {
+        return;
+      }
+      event.preventDefault();
+      router.navigate(toolId);
+    };
+  }
 
   return html.div(
     { className: "page-shell" },
@@ -20,20 +37,7 @@ export function App(router: AppRouter): HTMLElement {
             {
               href: "/cidr",
               className: "brand-link",
-              onclick: (event: Event) => {
-                const mouseEvent = event as MouseEvent;
-                if (
-                  mouseEvent.metaKey ||
-                  mouseEvent.ctrlKey ||
-                  mouseEvent.shiftKey ||
-                  mouseEvent.altKey ||
-                  mouseEvent.button !== 0
-                ) {
-                  return;
-                }
-                event.preventDefault();
-                router.navigate("cidr");
-              },
+              onclick: onNavClick("cidr"),
             },
             html.span({ className: "brand-name" }, "outils"),
           ),
@@ -50,20 +54,7 @@ export function App(router: AppRouter): HTMLElement {
                   isActive.get() ? "tool-nav-link is-active" : "tool-nav-link",
                 ),
                 "aria-current": computed(() => (isActive.get() ? "page" : null)),
-                onclick: (event: Event) => {
-                  const mouseEvent = event as MouseEvent;
-                  if (
-                    mouseEvent.metaKey ||
-                    mouseEvent.ctrlKey ||
-                    mouseEvent.shiftKey ||
-                    mouseEvent.altKey ||
-                    mouseEvent.button !== 0
-                  ) {
-                    return;
-                  }
-                  event.preventDefault();
-                  router.navigate(tool.id);
-                },
+                onclick: onNavClick(tool.id),
               },
               tool.label,
             );
@@ -72,7 +63,6 @@ export function App(router: AppRouter): HTMLElement {
       ),
     ),
     html.main(
-      { className: "app-main" },
       When(isCidr, () => CidrCalculator()),
       When(isJson, () => JsonInspector()),
     ),

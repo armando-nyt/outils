@@ -46,8 +46,11 @@ describe("JSON module property-based invariants", () => {
         expect(parsedMinified.ok).toBe(true);
 
         if (parsedFormatted.ok && parsedMinified.ok) {
-          expect(parsedFormatted.value).toEqual(value);
-          expect(parsedMinified.value).toEqual(value);
+          // JSON.stringify normalizes -0 to 0; both formatted and minified must preserve JSON semantics
+          const expected = JSON.parse(JSON.stringify(value)) as JsonValue;
+          expect(parsedFormatted.value).toEqual(expected);
+          expect(parsedMinified.value).toEqual(expected);
+          expect(formatJson(parsedFormatted.value, 2)).toBe(formatted);
         }
 
         expect(minified.length).toBeLessThanOrEqual(formatted.length);
@@ -63,7 +66,6 @@ describe("JSON module property-based invariants", () => {
 
         expect(stats.totalNodes).toBe(traversed.count);
         expect(stats.maxDepth).toBe(traversed.maxDepth);
-        expect(stats.objectCount + stats.arrayCount + stats.primitiveCount).toBe(stats.totalNodes);
         expect(new Set(traversed.paths).size).toBe(traversed.paths.length);
 
         const allCollapsible = collectCollapsiblePaths(tree, 0);
