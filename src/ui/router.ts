@@ -1,7 +1,7 @@
 import type { Readable } from "chico";
 import { signal } from "chico";
 
-export type ToolId = "cidr" | "json";
+export type ToolId = "cidr" | "json" | "cron" | "jwt";
 
 export type ToolDefinition = {
   id: ToolId;
@@ -24,6 +24,18 @@ export const TOOLS: readonly ToolDefinition[] = [
     path: "/json",
     label: "JSON Inspector",
     title: "outils — JSON Inspector",
+  },
+  {
+    id: "cron",
+    path: "/cron",
+    label: "Cron Interpreter",
+    title: "outils — Cron Interpreter",
+  },
+  {
+    id: "jwt",
+    path: "/jwt",
+    label: "JWT Inspector",
+    title: "outils — JWT Inspector",
   },
 ];
 

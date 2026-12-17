@@ -1,4 +1,6 @@
 import "./styles/main.css";
+import "./styles/cron.css";
+import "./styles/jwt.css";
 import { dom } from "chico";
 import { App } from "./ui/app.js";
 import { createRouter } from "./ui/router.js";
