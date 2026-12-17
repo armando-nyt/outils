@@ -1,12 +1,16 @@
 import { computed, html, When } from "chico";
 import { formatBuildLabel } from "../build-info.js";
 import { CidrCalculator } from "./cidr-calculator.js";
+import { CronInterpreter } from "./cron-interpreter.js";
 import { JsonInspector } from "./json-inspector.js";
+import { JwtInspector } from "./jwt-inspector.js";
 import { type AppRouter, TOOLS, type ToolId } from "./router.js";
 
 export function App(router: AppRouter): HTMLElement {
   const isCidr = computed(() => router.activeTool.get() === "cidr");
   const isJson = computed(() => router.activeTool.get() === "json");
+  const isCron = computed(() => router.activeTool.get() === "cron");
+  const isJwt = computed(() => router.activeTool.get() === "jwt");
 
   function onNavClick(toolId: ToolId): (event: Event) => void {
     return (event: Event) => {
@@ -65,6 +69,8 @@ export function App(router: AppRouter): HTMLElement {
     html.main(
       When(isCidr, () => CidrCalculator()),
       When(isJson, () => JsonInspector()),
+      When(isCron, () => CronInterpreter()),
+      When(isJwt, () => JwtInspector()),
     ),
   );
 }
