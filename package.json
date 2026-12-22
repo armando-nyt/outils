@@ -16,7 +16,7 @@
     "check": "biome check ."
   },
   "dependencies": {
-    "chico": "file:../chico"
+    "chico": "github:armando-nyt/chico#347a9a0a30d5640868715e19542b8ec6d71968f2"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.3.0",
