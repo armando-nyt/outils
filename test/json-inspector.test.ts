@@ -103,7 +103,7 @@ describe("JsonInspector UI", () => {
   });
 
   test("renders tree, collapses and expands individual branches, and supports depth controls", () => {
-    mounted = dom.mount(container, JsonInspector());
+    mounted = dom.mount(container, JsonInspector().node);
 
     const textarea = container.querySelector<HTMLTextAreaElement>("#json-input");
     if (!textarea) throw new Error("Missing JSON textarea");
@@ -140,7 +140,7 @@ describe("JsonInspector UI", () => {
   });
 
   test("masks values, prunes stale masks on edit, and keeps textarea working after exiting Clean view", () => {
-    mounted = dom.mount(container, JsonInspector());
+    mounted = dom.mount(container, JsonInspector().node);
 
     const textarea = container.querySelector<HTMLTextAreaElement>("#json-input");
     if (!textarea) throw new Error("Missing JSON textarea");
@@ -179,7 +179,7 @@ describe("JsonInspector UI", () => {
   });
 
   test("formats, minifies, clears, and recovers cleanly from invalid JSON", () => {
-    mounted = dom.mount(container, JsonInspector());
+    mounted = dom.mount(container, JsonInspector().node);
 
     const textarea = container.querySelector<HTMLTextAreaElement>("#json-input");
     const errorEl = container.querySelector<HTMLElement>("#json-error");
@@ -216,7 +216,7 @@ describe("JsonInspector UI", () => {
       value: { writeText },
     });
 
-    mounted = dom.mount(container, JsonInspector());
+    mounted = dom.mount(container, JsonInspector().node);
 
     const textarea = container.querySelector<HTMLTextAreaElement>("#json-input");
     if (!textarea) throw new Error("Missing JSON textarea");
@@ -264,7 +264,7 @@ describe("JsonInspector UI", () => {
       value: { writeText },
     });
 
-    mounted = dom.mount(container, JsonInspector());
+    mounted = dom.mount(container, JsonInspector().node);
 
     const textarea = container.querySelector<HTMLTextAreaElement>("#json-input");
     if (!textarea) throw new Error("Missing JSON textarea");

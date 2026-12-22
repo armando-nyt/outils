@@ -68,7 +68,7 @@ export function App(router: AppRouter): HTMLElement {
     ),
     html.main(
       When(isCidr, () => CidrCalculator()),
-      When(isJson, () => JsonInspector()),
+      When(isJson, () => JsonInspector().node),
       When(isCron, () => CronInterpreter()),
       When(isJwt, () => JwtInspector()),
     ),
