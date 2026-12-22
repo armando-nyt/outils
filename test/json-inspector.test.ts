@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { dom } from "chico";
+import { replace } from "chico";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "../src/ui/app.js";
 import { JsonInspector } from "../src/ui/json-inspector.js";
@@ -20,7 +20,6 @@ function findButtonByText(root: ParentNode, label: string): HTMLButtonElement {
 
 describe("Router and multi-utility navigation", () => {
   let container: HTMLDivElement;
-  let mounted: Node | Node[] | null = null;
   let router: ReturnType<typeof createRouter> | null = null;
 
   beforeEach(() => {
@@ -30,10 +29,7 @@ describe("Router and multi-utility navigation", () => {
   });
 
   afterEach(() => {
-    if (mounted) {
-      dom.unmount(mounted);
-      mounted = null;
-    }
+    replace(container);
     router?.destroy();
     router = null;
     container.remove();
@@ -51,7 +47,7 @@ describe("Router and multi-utility navigation", () => {
 
   test("switches tools via links, handles popstate, and preserves modifier-key clicks", () => {
     router = createRouter();
-    mounted = dom.mount(container, App(router));
+    replace(container, App(router).node);
 
     expect(container.querySelector("h1")?.textContent).toBe("IPv4 CIDR Calculator");
 
@@ -86,7 +82,6 @@ describe("Router and multi-utility navigation", () => {
 
 describe("JsonInspector UI", () => {
   let container: HTMLDivElement;
-  let mounted: Node | Node[] | null = null;
 
   beforeEach(() => {
     container = document.createElement("div");
@@ -94,16 +89,13 @@ describe("JsonInspector UI", () => {
   });
 
   afterEach(() => {
-    if (mounted) {
-      dom.unmount(mounted);
-      mounted = null;
-    }
+    replace(container);
     container.remove();
     vi.restoreAllMocks();
   });
 
   test("renders tree, collapses and expands individual branches, and supports depth controls", () => {
-    mounted = dom.mount(container, JsonInspector());
+    replace(container, JsonInspector().node);
 
     const textarea = container.querySelector<HTMLTextAreaElement>("#json-input");
     if (!textarea) throw new Error("Missing JSON textarea");
@@ -140,7 +132,7 @@ describe("JsonInspector UI", () => {
   });
 
   test("masks values, prunes stale masks on edit, and keeps textarea working after exiting Clean view", () => {
-    mounted = dom.mount(container, JsonInspector());
+    replace(container, JsonInspector().node);
 
     const textarea = container.querySelector<HTMLTextAreaElement>("#json-input");
     if (!textarea) throw new Error("Missing JSON textarea");
@@ -179,7 +171,7 @@ describe("JsonInspector UI", () => {
   });
 
   test("formats, minifies, clears, and recovers cleanly from invalid JSON", () => {
-    mounted = dom.mount(container, JsonInspector());
+    replace(container, JsonInspector().node);
 
     const textarea = container.querySelector<HTMLTextAreaElement>("#json-input");
     const errorEl = container.querySelector<HTMLElement>("#json-error");
@@ -216,7 +208,7 @@ describe("JsonInspector UI", () => {
       value: { writeText },
     });
 
-    mounted = dom.mount(container, JsonInspector());
+    replace(container, JsonInspector().node);
 
     const textarea = container.querySelector<HTMLTextAreaElement>("#json-input");
     if (!textarea) throw new Error("Missing JSON textarea");
@@ -264,7 +256,7 @@ describe("JsonInspector UI", () => {
       value: { writeText },
     });
 
-    mounted = dom.mount(container, JsonInspector());
+    replace(container, JsonInspector().node);
 
     const textarea = container.querySelector<HTMLTextAreaElement>("#json-input");
     if (!textarea) throw new Error("Missing JSON textarea");

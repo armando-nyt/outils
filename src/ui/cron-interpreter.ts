@@ -1,5 +1,4 @@
-import type { Readable } from "chico";
-import { computed, dom, html, signal, Text, When } from "chico";
+import { html, list, onCleanup, replace } from "chico";
 import {
   type CronTimezone,
   describeCron,
@@ -7,7 +6,8 @@ import {
   type ParsedCron,
   parseCron,
 } from "../cron/index.js";
-import { copyToClipboard } from "./clipboard.js";
+import { createCopier } from "./copy.js";
+import { setText, setValue, type View } from "./view.js";
 
 const DEFAULT_EXPRESSION = "0 9 * * 1-5";
 const NEXT_RUNS_COUNT = 10;
@@ -51,249 +51,300 @@ function formatRunTimestamp(date: Date, timezone: CronTimezone): string {
   return `${weekday}, ${year}-${month}-${day} ${hour}:${minute} ${tzLabel}`;
 }
 
-export function CronInterpreter(): HTMLElement {
-  const expressionInput = signal(DEFAULT_EXPRESSION);
-  const timezone = signal<CronTimezone>("local");
-  const copiedKey = signal<string | null>(null);
-  const copyError = signal("");
-  const copyAnnouncement = signal("");
-  let copyTimer: ReturnType<typeof setTimeout> | null = null;
-  let copyRequestId = 0;
+export function CronInterpreter(): View {
+  let expression = DEFAULT_EXPRESSION;
+  let timezone: CronTimezone = "local";
+  let parsed = parseCron(expression);
+  let nextRuns = findNextRuns();
+  const copier = createCopier(render);
 
-  function clearCopyState(): void {
-    copyRequestId += 1;
-    if (copyTimer !== null) {
-      clearTimeout(copyTimer);
-      copyTimer = null;
-    }
-    copiedKey.set(null);
-    copyError.set("");
-    copyAnnouncement.set("");
+  function validCron(): ParsedCron | null {
+    return parsed.ok ? parsed.value : null;
   }
 
-  async function handleCopy(key: string, label: string, value: string | null): Promise<void> {
-    if (value === null || value.length === 0) return;
-
-    const requestId = ++copyRequestId;
-    if (copyTimer !== null) {
-      clearTimeout(copyTimer);
-      copyTimer = null;
-    }
-
-    const result = await copyToClipboard(value);
-    if (requestId !== copyRequestId) return;
-
-    if (result.ok) {
-      copyError.set("");
-      copiedKey.set(key);
-      copyAnnouncement.set(`Copied ${label}`);
-      copyTimer = setTimeout(() => {
-        if (requestId !== copyRequestId) return;
-        copiedKey.set(null);
-        copyAnnouncement.set("");
-        copyTimer = null;
-      }, 1800);
-    } else {
-      copiedKey.set(null);
-      copyError.set(result.reason);
-      copyAnnouncement.set(result.reason);
-    }
+  // Reads the clock, so it runs when the schedule changes and never in render().
+  function findNextRuns() {
+    if (!parsed.ok) return null;
+    return {
+      timezone,
+      ...getNextRuns(parsed.value, { count: NEXT_RUNS_COUNT, fromDate: new Date(), timezone }),
+    };
   }
 
-  function createCopyButton(
-    key: string,
-    label: string,
-    buttonLabel: string,
-    copyValue: Readable<string | null>,
-  ): HTMLButtonElement {
-    const isCopied = computed(() => copiedKey.get() === key);
-    const isDisabled = computed(() => {
-      const value = copyValue.get();
-      return value === null || value.length === 0;
-    });
-    const text = computed(() => (isCopied.get() ? "Copied" : buttonLabel));
-    const className = computed(() => (isCopied.get() ? "copy-btn is-copied" : "copy-btn"));
+  function setExpression(next: string): void {
+    copier.clear();
+    expression = next;
+    parsed = parseCron(expression);
+    nextRuns = findNextRuns();
+    render();
+  }
 
-    return html.button(
-      {
-        type: "button",
-        className,
-        disabled: isDisabled,
-        "aria-label": `Copy ${label}`,
-        onclick: () => {
-          void handleCopy(key, label, copyValue.get());
-        },
+  function setTimezone(next: CronTimezone): void {
+    timezone = next;
+    nextRuns = findNextRuns();
+    render();
+  }
+
+  function FieldCard(index: number): View {
+    const name = html.span({ className: "cron-field-name" });
+    const token = html.code({ className: "cron-field-token" });
+    const meaning = html.p({ className: "cron-field-meaning" });
+    const range = html.span({ className: "cron-field-range" });
+    const node = html.div(html.div({ className: "cron-field-top" }, name, token), meaning, range);
+
+    return {
+      node,
+      render() {
+        const field = validCron()?.fieldList[index];
+        if (!field) return;
+        node.className = `cron-field-card ${field.isWildcard ? "is-wildcard" : "is-restricted"}`;
+        node.dataset.cronField = field.name;
+        setText(name, field.label);
+        setText(token, field.raw);
+        setText(meaning, field.description);
+        setText(range, field.rangeLabel);
       },
-      Text(text),
-    );
+    };
   }
 
-  const parsed = computed(() => parseCron(expressionInput.get()));
-
-  const parseError = computed(() => {
-    const result = parsed.get();
-    return result.ok ? "" : result.error;
-  });
-
-  const validCron = computed<ParsedCron | null>(() => {
-    const result = parsed.get();
-    return result.ok ? result.value : null;
-  });
-
-  const hasValidCron = computed(() => validCron.get() !== null);
-  const hasCopyError = computed(() => copyError.get().length > 0);
-
-  const trimmedExpression = computed(() => expressionInput.get().trim());
-
-  const description = computed(() => {
-    const cron = validCron.get();
-    return cron ? describeCron(cron) : "";
-  });
-
-  const descriptionCopyValue = computed(() => {
-    const text = description.get();
-    return text.length > 0 ? text : null;
-  });
-
-  const expressionCopyValue = computed(() => {
-    const cron = validCron.get();
-    return cron ? cron.expression : null;
-  });
-
-  const expandedNote = computed(() => {
-    const cron = validCron.get();
-    return cron?.nickname ? `Expanded: ${cron.expandedExpression}` : "";
-  });
-
-  const hasExpandedNote = computed(() => expandedNote.get().length > 0);
-
-  const dayRestrictionNote = computed(() => validCron.get()?.dayRestrictionNote ?? "");
-  const hasDayRestrictionNote = computed(() => dayRestrictionNote.get().length > 0);
-
-  const nextRuns = computed(() => {
-    const cron = validCron.get();
-    if (!cron) return null;
-    return getNextRuns(cron, {
-      count: NEXT_RUNS_COUNT,
-      fromDate: new Date(),
-      timezone: timezone.get(),
+  function SummaryPanel(): View {
+    const copyButton = copier.Button({
+      key: "description",
+      label: "schedule description",
+      value: () => {
+        const cron = validCron();
+        return cron && describeCron(cron);
+      },
     });
-  });
+    const header = html.div(
+      { className: "panel-header" },
+      html.h2({ id: "cron-summary-heading", className: "panel-title" }, "Human-readable schedule"),
+      copyButton.node,
+    );
+    const description = html.p({ className: "cron-description-text" });
+    const node = html.section({
+      className: "panel cron-summary-panel",
+      "aria-labelledby": "cron-summary-heading",
+    });
+    let dayNote: HTMLElement | null = null;
 
-  const runsCopyValue = computed(() => {
-    const result = nextRuns.get();
-    if (!result || result.runs.length === 0) return null;
-    const tz = timezone.get();
-    return result.runs.map((date) => formatRunTimestamp(date, tz)).join("\n");
-  });
+    return {
+      node,
+      render() {
+        const cron = validCron();
+        if (!cron) return;
+        copyButton.render();
+        setText(description, describeCron(cron));
+        dayNote = cron.dayRestrictionNote
+          ? (dayNote ?? html.p({ className: "semantics-note", role: "status" }))
+          : null;
+        if (dayNote) setText(dayNote, cron.dayRestrictionNote ?? "");
+        replace(
+          node,
+          header,
+          description,
+          cron.nickname
+            ? html.p(
+                { className: "cron-expanded-note" },
+                html.code(`Expanded: ${cron.expandedExpression}`),
+              )
+            : null,
+          dayNote,
+        );
+      },
+    };
+  }
 
+  function RunsList(result: NonNullable<typeof nextRuns>): { node: HTMLElement } {
+    if (result.runs.length === 0) {
+      return {
+        node: html.div(
+          { className: "cron-runs-host" },
+          html.p(
+            { className: "cron-runs-empty", role: "status" },
+            result.note ?? "No upcoming runs found.",
+          ),
+        ),
+      };
+    }
+    return {
+      node: html.div(
+        { className: "cron-runs-host" },
+        html.ol(
+          { className: "cron-runs-list" },
+          result.runs.map((date, index) =>
+            html.li(
+              { className: "cron-run-item" },
+              html.span({ className: "cron-run-index" }, pad2(index + 1)),
+              html.time(
+                { className: "cron-run-time", dateTime: date.toISOString() },
+                formatRunTimestamp(date, result.timezone),
+              ),
+            ),
+          ),
+        ),
+        result.note ? html.p({ className: "cron-runs-note", role: "status" }, result.note) : null,
+      ),
+    };
+  }
+
+  function RunsPanel(): View {
+    const zones = (["local", "utc"] as const).map((zone) => ({
+      zone,
+      node: html.button(
+        { type: "button", onclick: () => setTimezone(zone) },
+        zone === "utc" ? "UTC" : "Local",
+      ),
+    }));
+    const copyButton = copier.Button({
+      key: "runs",
+      label: "scheduled runs",
+      text: "Copy runs",
+      value: () =>
+        nextRuns?.runs.map((date) => formatRunTimestamp(date, timezone)).join("\n") ?? null,
+    });
+    const runs = html.div();
+
+    return {
+      node: html.section(
+        { className: "panel cron-runs-panel", "aria-labelledby": "cron-runs-heading" },
+        html.div(
+          { className: "panel-header" },
+          html.h2(
+            { id: "cron-runs-heading", className: "panel-title" },
+            `Next ${NEXT_RUNS_COUNT} scheduled runs`,
+          ),
+          html.div(
+            { className: "cron-runs-controls" },
+            html.div(
+              { className: "cron-tz-toggle", role: "group", "aria-label": "Schedule timezone" },
+              zones.map((zone) => zone.node),
+            ),
+            copyButton.node,
+          ),
+        ),
+        runs,
+      ),
+      render() {
+        for (const { zone, node } of zones) {
+          const isActive = zone === timezone;
+          node.className = isActive ? "tool-btn is-active" : "tool-btn";
+          node.setAttribute("aria-pressed", String(isActive));
+        }
+        copyButton.render();
+        // Each search makes a new result object, so a new schedule rebuilds the runs.
+        list(runs, nextRuns ? [nextRuns] : [], {
+          key: (result) => result,
+          create: RunsList,
+          update: () => {},
+        });
+      },
+    };
+  }
+
+  function Results(): View {
+    const summary = SummaryPanel();
+    const cards = [0, 1, 2, 3, 4].map(FieldCard);
+    const breakdown = html.section(
+      { className: "panel cron-breakdown-panel", "aria-labelledby": "cron-breakdown-heading" },
+      html.h2({ id: "cron-breakdown-heading", className: "panel-title" }, "Field breakdown"),
+      html.div(
+        { className: "cron-fields-grid" },
+        cards.map((card) => card.node),
+      ),
+    );
+    const runs = RunsPanel();
+    const node = html.div({ className: "results-stack" });
+    let copyErrorNote: HTMLElement | null = null;
+
+    return {
+      node,
+      render() {
+        summary.render();
+        for (const card of cards) card.render();
+        runs.render();
+        copyErrorNote = copier.error
+          ? (copyErrorNote ?? html.p({ className: "copy-error-note", role: "alert" }))
+          : null;
+        if (copyErrorNote) setText(copyErrorNote, copier.error);
+        replace(node, copyErrorNote, summary.node, breakdown, runs.node);
+      },
+    };
+  }
+
+  const copyExpression = copier.Button({
+    key: "expression",
+    label: "cron expression",
+    text: "Copy expression",
+    value: () => validCron()?.expression ?? null,
+  });
   const expressionField = html.input({
     id: "cron-expression-input",
     type: "text",
-    className: computed(() =>
-      parseError.get() ? "text-input cron-input is-invalid" : "text-input cron-input",
-    ),
-    value: expressionInput.get(),
     autocomplete: "off",
     spellcheck: false,
     placeholder: "0 9 * * 1-5",
-    "aria-invalid": computed(() => (parseError.get() ? "true" : "false")),
     "aria-describedby": "cron-hint cron-error",
-    oninput: (event: Event) => {
-      const target = event.currentTarget as HTMLInputElement;
-      clearCopyState();
-      expressionInput.set(target.value);
-    },
+    oninput: () => setExpression(expressionField.value),
   });
-
-  function applyPreset(expression: string): void {
-    clearCopyState();
-    expressionInput.set(expression);
-    expressionField.value = expression;
-  }
-
-  function createFieldBreakdown(): HTMLElement {
-    const cards = [0, 1, 2, 3, 4].map((index) => {
-      const field = computed(() => validCron.get()?.fieldList[index] ?? null);
-      const tokenText = computed(() => field.get()?.raw ?? "—");
-      const labelText = computed(() => field.get()?.label ?? "");
-      const rangeText = computed(() => field.get()?.rangeLabel ?? "");
-      const descText = computed(() => field.get()?.description ?? "");
-      const fieldName = computed(() => field.get()?.name ?? "");
-      const cardClass = computed(() =>
-        field.get()?.isWildcard ? "cron-field-card is-wildcard" : "cron-field-card is-restricted",
-      );
-
-      return html.div(
-        { className: cardClass, "data-cron-field": fieldName },
-        html.div(
-          { className: "cron-field-top" },
-          html.span({ className: "cron-field-name" }, Text(labelText)),
-          html.code({ className: "cron-field-token" }, Text(tokenText)),
+  const error = html.p({ id: "cron-error", className: "field-error", role: "alert" });
+  const presets = CRON_PRESETS.map((preset) => ({
+    expression: preset.expression,
+    node: html.button(
+      { type: "button", onclick: () => setExpression(preset.expression) },
+      preset.label,
+    ),
+  }));
+  const inputPanel = html.section(
+    { className: "panel input-panel", "aria-labelledby": "cron-input-heading" },
+    html.h2({ id: "cron-input-heading", className: "sr-only" }, "Cron expression input"),
+    html.div(
+      { className: "field-group" },
+      html.div(
+        { className: "cron-label-row" },
+        html.label(
+          { htmlFor: "cron-expression-input", className: "field-label" },
+          "Cron expression",
         ),
-        html.p({ className: "cron-field-meaning" }, Text(descText)),
-        html.span({ className: "cron-field-range" }, Text(rangeText)),
-      );
-    });
-
-    return html.section(
-      { className: "panel cron-breakdown-panel", "aria-labelledby": "cron-breakdown-heading" },
-      html.h2({ id: "cron-breakdown-heading", className: "panel-title" }, "Field breakdown"),
-      html.div({ className: "cron-fields-grid" }, cards),
-    );
-  }
-
-  const runsHost = html.div({ className: "cron-runs-host" });
-  let mountedRuns: Node | Node[] | null = null;
-
-  function syncRuns(): void {
-    if (mountedRuns) {
-      dom.unmount(mountedRuns);
-      mountedRuns = null;
-    }
-
-    const result = nextRuns.get();
-    if (!result) return;
-
-    const tz = timezone.get();
-
-    if (result.runs.length === 0) {
-      mountedRuns = dom.mount(
-        runsHost,
-        html.p(
-          { className: "cron-runs-empty", role: "status" },
-          result.note ?? "No upcoming runs found.",
-        ),
-      );
-      return;
-    }
-
-    const list = html.ol(
-      { className: "cron-runs-list" },
-      result.runs.map((date, idx) =>
-        html.li(
-          { className: "cron-run-item" },
-          html.span({ className: "cron-run-index" }, String(idx + 1).padStart(2, "0")),
-          html.time(
-            { className: "cron-run-time", dateTime: date.toISOString() },
-            formatRunTimestamp(date, tz),
-          ),
-        ),
+        copyExpression.node,
       ),
-    );
+      expressionField,
+      html.p(
+        { id: "cron-hint", className: "field-hint" },
+        "Format: minute hour day-of-month month day-of-week, or @yearly, @monthly, @weekly, @daily, @hourly.",
+      ),
+      error,
+    ),
+    html.div(
+      { className: "presets-row", role: "group", "aria-label": "Common cron schedules" },
+      presets.map((preset) => preset.node),
+    ),
+  );
+  const main = html.div({ className: "calculator-main" });
+  const liveStatus = html.div({ className: "sr-only", role: "status", "aria-live": "polite" });
+  let results: View | null = null;
 
-    const nodes: Node[] = [list];
-    if (result.note) {
-      nodes.push(html.p({ className: "cron-runs-note", role: "status" }, result.note));
+  function render(): void {
+    setValue(expressionField, expression);
+    expressionField.className = `text-input cron-input${parsed.ok ? "" : " is-invalid"}`;
+    expressionField.setAttribute("aria-invalid", String(!parsed.ok));
+    setText(error, parsed.ok ? "" : parsed.error);
+    copyExpression.render();
+
+    const current = expression.trim().toLowerCase();
+    for (const preset of presets) {
+      const isActive = preset.expression.toLowerCase() === current;
+      preset.node.className = isActive ? "preset-btn is-active" : "preset-btn";
+      preset.node.setAttribute("aria-pressed", String(isActive));
     }
 
-    mountedRuns = dom.mount(runsHost, nodes);
+    results = parsed.ok ? (results ?? Results()) : null;
+    results?.render();
+    setText(liveStatus, copier.announcement);
+    replace(main, inputPanel, results?.node, liveStatus);
   }
 
-  syncRuns();
-  nextRuns.subscribe(syncRuns);
-
-  return html.div(
+  const node = html.div(
     { className: "tool-view cron-view" },
     html.div(
       { className: "tool-header" },
@@ -303,136 +354,10 @@ export function CronInterpreter(): HTMLElement {
         "Translate 5-field POSIX cron expressions and @nicknames into plain English and upcoming run times locally in your browser.",
       ),
     ),
-    html.div(
-      { className: "calculator-main" },
-      html.section(
-        { className: "panel input-panel", "aria-labelledby": "cron-input-heading" },
-        html.h2({ id: "cron-input-heading", className: "sr-only" }, "Cron expression input"),
-        html.div(
-          { className: "field-group" },
-          html.div(
-            { className: "cron-label-row" },
-            html.label(
-              { htmlFor: "cron-expression-input", className: "field-label" },
-              "Cron expression",
-            ),
-            createCopyButton(
-              "expression",
-              "cron expression",
-              "Copy expression",
-              expressionCopyValue,
-            ),
-          ),
-          expressionField,
-          html.p(
-            { id: "cron-hint", className: "field-hint" },
-            "Format: minute hour day-of-month month day-of-week, or @yearly, @monthly, @weekly, @daily, @hourly.",
-          ),
-          html.p({ id: "cron-error", className: "field-error", role: "alert" }, Text(parseError)),
-        ),
-        html.div(
-          { className: "presets-row", role: "group", "aria-label": "Common cron schedules" },
-          CRON_PRESETS.map((preset) =>
-            html.button(
-              {
-                type: "button",
-                className: computed(() =>
-                  trimmedExpression.get().toLowerCase() === preset.expression.toLowerCase()
-                    ? "preset-btn is-active"
-                    : "preset-btn",
-                ),
-                "aria-pressed": computed(() =>
-                  trimmedExpression.get().toLowerCase() === preset.expression.toLowerCase()
-                    ? "true"
-                    : "false",
-                ),
-                onclick: () => applyPreset(preset.expression),
-              },
-              preset.label,
-            ),
-          ),
-        ),
-      ),
-      When(hasValidCron, () =>
-        html.div(
-          { className: "results-stack" },
-          When(hasCopyError, () =>
-            html.p({ className: "copy-error-note", role: "alert" }, Text(copyError)),
-          ),
-          html.section(
-            {
-              className: "panel cron-summary-panel",
-              "aria-labelledby": "cron-summary-heading",
-            },
-            html.div(
-              { className: "panel-header" },
-              html.h2(
-                { id: "cron-summary-heading", className: "panel-title" },
-                "Human-readable schedule",
-              ),
-              createCopyButton("description", "schedule description", "Copy", descriptionCopyValue),
-            ),
-            html.p({ className: "cron-description-text" }, Text(description)),
-            When(hasExpandedNote, () =>
-              html.p({ className: "cron-expanded-note" }, html.code({}, Text(expandedNote))),
-            ),
-            When(hasDayRestrictionNote, () =>
-              html.p({ className: "semantics-note", role: "status" }, Text(dayRestrictionNote)),
-            ),
-          ),
-          createFieldBreakdown(),
-          html.section(
-            { className: "panel cron-runs-panel", "aria-labelledby": "cron-runs-heading" },
-            html.div(
-              { className: "panel-header" },
-              html.h2(
-                { id: "cron-runs-heading", className: "panel-title" },
-                `Next ${NEXT_RUNS_COUNT} scheduled runs`,
-              ),
-              html.div(
-                { className: "cron-runs-controls" },
-                html.div(
-                  {
-                    className: "cron-tz-toggle",
-                    role: "group",
-                    "aria-label": "Schedule timezone",
-                  },
-                  html.button(
-                    {
-                      type: "button",
-                      className: computed(() =>
-                        timezone.get() === "local" ? "tool-btn is-active" : "tool-btn",
-                      ),
-                      "aria-pressed": computed(() =>
-                        timezone.get() === "local" ? "true" : "false",
-                      ),
-                      onclick: () => timezone.set("local"),
-                    },
-                    "Local",
-                  ),
-                  html.button(
-                    {
-                      type: "button",
-                      className: computed(() =>
-                        timezone.get() === "utc" ? "tool-btn is-active" : "tool-btn",
-                      ),
-                      "aria-pressed": computed(() => (timezone.get() === "utc" ? "true" : "false")),
-                      onclick: () => timezone.set("utc"),
-                    },
-                    "UTC",
-                  ),
-                ),
-                createCopyButton("runs", "scheduled runs", "Copy runs", runsCopyValue),
-              ),
-            ),
-            runsHost,
-          ),
-        ),
-      ),
-      html.div(
-        { className: "sr-only", role: "status", "aria-live": "polite" },
-        Text(copyAnnouncement),
-      ),
-    ),
+    main,
   );
+  onCleanup(node, copier.clear);
+
+  render();
+  return { node, render };
 }

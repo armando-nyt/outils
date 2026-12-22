@@ -1,27 +1,23 @@
-import { computed, html, When } from "chico";
+import { html, list, onCleanup } from "chico";
 import { formatBuildLabel } from "../build-info.js";
 import { CidrCalculator } from "./cidr-calculator.js";
 import { CronInterpreter } from "./cron-interpreter.js";
 import { JsonInspector } from "./json-inspector.js";
 import { JwtInspector } from "./jwt-inspector.js";
 import { type AppRouter, TOOLS, type ToolId } from "./router.js";
+import type { View } from "./view.js";
 
-export function App(router: AppRouter): HTMLElement {
-  const isCidr = computed(() => router.activeTool.get() === "cidr");
-  const isJson = computed(() => router.activeTool.get() === "json");
-  const isCron = computed(() => router.activeTool.get() === "cron");
-  const isJwt = computed(() => router.activeTool.get() === "jwt");
+const TOOL_VIEWS: Record<ToolId, () => View> = {
+  cidr: CidrCalculator,
+  json: JsonInspector,
+  cron: CronInterpreter,
+  jwt: JwtInspector,
+};
 
-  function onNavClick(toolId: ToolId): (event: Event) => void {
-    return (event: Event) => {
-      const mouseEvent = event as MouseEvent;
-      if (
-        mouseEvent.metaKey ||
-        mouseEvent.ctrlKey ||
-        mouseEvent.shiftKey ||
-        mouseEvent.altKey ||
-        mouseEvent.button !== 0
-      ) {
+export function App(router: AppRouter): View {
+  function onNavClick(toolId: ToolId): (event: MouseEvent) => void {
+    return (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
         return;
       }
       event.preventDefault();
@@ -29,7 +25,12 @@ export function App(router: AppRouter): HTMLElement {
     };
   }
 
-  return html.div(
+  const links = TOOLS.map((tool) => ({
+    id: tool.id,
+    node: html.a({ href: tool.path, onclick: onNavClick(tool.id) }, tool.label),
+  }));
+  const main = html.main();
+  const node = html.div(
     { className: "page-shell" },
     html.header(
       { className: "site-header" },
@@ -38,39 +39,36 @@ export function App(router: AppRouter): HTMLElement {
         html.div(
           { className: "brand-row" },
           html.a(
-            {
-              href: "/cidr",
-              className: "brand-link",
-              onclick: onNavClick("cidr"),
-            },
+            { href: "/cidr", className: "brand-link", onclick: onNavClick("cidr") },
             html.span({ className: "brand-name" }, "outils"),
           ),
           html.span({ className: "brand-badge" }, formatBuildLabel()),
         ),
         html.nav(
           { className: "tool-nav", "aria-label": "Utilities" },
-          TOOLS.map((tool) => {
-            const isActive = computed(() => router.activeTool.get() === tool.id);
-            return html.a(
-              {
-                href: tool.path,
-                className: computed(() =>
-                  isActive.get() ? "tool-nav-link is-active" : "tool-nav-link",
-                ),
-                "aria-current": computed(() => (isActive.get() ? "page" : null)),
-                onclick: onNavClick(tool.id),
-              },
-              tool.label,
-            );
-          }),
+          links.map((link) => link.node),
         ),
       ),
     ),
-    html.main(
-      When(isCidr, () => CidrCalculator()),
-      When(isJson, () => JsonInspector()),
-      When(isCron, () => CronInterpreter()),
-      When(isJwt, () => JwtInspector()),
-    ),
+    main,
   );
+
+  function render(): void {
+    for (const link of links) {
+      const isActive = link.id === router.activeTool;
+      link.node.className = isActive ? "tool-nav-link is-active" : "tool-nav-link";
+      if (isActive) link.node.setAttribute("aria-current", "page");
+      else link.node.removeAttribute("aria-current");
+    }
+    // One row, keyed by tool: staying on a tool keeps its view, leaving it cleans it up.
+    list(main, [router.activeTool], {
+      key: (toolId) => toolId,
+      create: (toolId) => TOOL_VIEWS[toolId](),
+      update: () => {}, // Each tool renders itself; nothing here changes what it shows.
+    });
+  }
+
+  onCleanup(node, router.onChange(render));
+  render();
+  return { node, render };
 }

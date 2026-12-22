@@ -4,6 +4,8 @@ Practical observations from building `outils` v0.1.0 (IPv4 CIDR calculator) with
 
 Each entry is grounded in an actual use case encountered during implementation.
 
+> **Update for chico v0.2:** the entries below are kept as written for v0.1. v0.2 resolves #1 (`onCleanup` is exported) and #4 (props and events are typed per element, and `aria-*` accepts booleans). #2, #3 and #6 no longer apply because v0.2 has no signals, effects or reactive props; `outils` now guards its own field writes to keep the caret in place. #5 still describes how chico is installed.
+
 ---
 
 ## 1. No public `onCleanup` hook for imperative resources owned by a view

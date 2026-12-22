@@ -685,6 +685,11 @@ body {
   white-space: pre;
 }
 
+/* These rows set display, which would otherwise win over the hidden attribute. */
+.json-tree [hidden] {
+  display: none;
+}
+
 .json-row:hover {
   background: var(--surface-subtle);
 }

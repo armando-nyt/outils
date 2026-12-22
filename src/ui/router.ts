@@ -1,6 +1,3 @@
-import type { Readable } from "chico";
-import { signal } from "chico";
-
 export type ToolId = "cidr" | "json" | "cron" | "jwt";
 
 export type ToolDefinition = {
@@ -50,40 +47,42 @@ function getToolDefinition(id: ToolId): ToolDefinition {
 }
 
 export type AppRouter = {
-  activeTool: Readable<ToolId>;
+  readonly activeTool: ToolId;
   navigate(toolId: ToolId): void;
+  /** Calls `listener` after the active tool changes. Returns a function that stops it. */
+  onChange(listener: () => void): () => void;
   destroy(): void;
 };
 
 export function createRouter(): AppRouter {
-  const initialTool = resolveToolFromPath(window.location.pathname);
-  const activeTool = signal<ToolId>(initialTool);
-  document.title = getToolDefinition(initialTool).title;
+  let activeTool = resolveToolFromPath(window.location.pathname);
+  const listeners = new Set<() => void>();
+  document.title = getToolDefinition(activeTool).title;
 
-  const handlePopState = () => {
-    const nextTool = resolveToolFromPath(window.location.pathname);
-    activeTool.set(nextTool);
-    document.title = getToolDefinition(nextTool).title;
-  };
+  function setActiveTool(toolId: ToolId): void {
+    activeTool = toolId;
+    document.title = getToolDefinition(toolId).title;
+    for (const listener of listeners) listener();
+  }
 
+  const handlePopState = () => setActiveTool(resolveToolFromPath(window.location.pathname));
   window.addEventListener("popstate", handlePopState);
 
-  function navigate(toolId: ToolId): void {
-    const def = getToolDefinition(toolId);
-    if (window.location.pathname !== def.path) {
-      window.history.pushState(null, "", def.path);
-    }
-    activeTool.set(toolId);
-    document.title = def.title;
-  }
-
-  function destroy(): void {
-    window.removeEventListener("popstate", handlePopState);
-  }
-
   return {
-    activeTool,
-    navigate,
-    destroy,
+    get activeTool() {
+      return activeTool;
+    },
+    navigate(toolId) {
+      const { path } = getToolDefinition(toolId);
+      if (window.location.pathname !== path) window.history.pushState(null, "", path);
+      setActiveTool(toolId);
+    },
+    onChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    destroy() {
+      window.removeEventListener("popstate", handlePopState);
+    },
   };
 }
