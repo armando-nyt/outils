@@ -10,7 +10,7 @@
 
 - IPv4 CIDR calculator (`/0`–`/32`, including `/31` and `/32` semantics)
 - Pure, independently testable networking module
-- Reactive Chico UI with accessible validation, copying, and network/host bit visualization
+- Chico UI with accessible validation, copying, and network/host bit visualization
 
 Additional utilities will be considered only after v0.1.0 and its packaging/CI/deployment pipeline have been validated.
 
