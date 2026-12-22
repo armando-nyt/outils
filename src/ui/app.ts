@@ -64,7 +64,7 @@ export function App(router: AppRouter): View {
     list(main, [router.activeTool], {
       key: (toolId) => toolId,
       create: (toolId) => TOOL_VIEWS[toolId](),
-      update: (view) => view.render(),
+      update: () => {}, // Each tool renders itself; nothing here changes what it shows.
     });
   }
 

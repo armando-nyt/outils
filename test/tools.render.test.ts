@@ -196,3 +196,24 @@ test("choosing the current tool again keeps its view and what was typed", () => 
   expect(host.querySelector<HTMLInputElement>("#ipv4-input")?.value).toBe("10.9.8.7");
   router.destroy();
 });
+
+/** Counts renders by a write that each tool's render() makes exactly once. */
+function countRenders(act: () => void): number {
+  const setAttribute = vi.spyOn(Element.prototype, "setAttribute");
+  act();
+  const count = setAttribute.mock.calls.filter(([name]) => name === "aria-invalid").length;
+  setAttribute.mockRestore();
+  return count;
+}
+
+test("opening a tool renders it once, and choosing it again does not render it", () => {
+  // The CIDR calculator marks two fields on each render; the others mark one.
+  const writesPerRender = { cidr: 2, json: 1, cron: 1, jwt: 1 };
+  const router = createRouter();
+  expect(countRenders(() => replace(host, App(router).node))).toBe(writesPerRender.cidr);
+  for (const id of ["json", "cron", "jwt", "cidr"] as const) {
+    expect(countRenders(() => router.navigate(id))).toBe(writesPerRender[id]);
+    expect(countRenders(() => router.navigate(id))).toBe(0);
+  }
+  router.destroy();
+});

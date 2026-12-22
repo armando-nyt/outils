@@ -173,6 +173,30 @@ describe("JsonInspector port", () => {
     expectSettled();
   });
 
+  test("copy messages come and go without visiting the tree", async () => {
+    vi.useFakeTimers();
+    mount();
+    const treeWrites = vi.spyOn(Element.prototype, "setAttribute");
+    click("Path", row("$.service"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.querySelector(".json-status-pill")?.textContent).toBe("Copied path $.service");
+    expect(host.querySelector("[role=status]")?.textContent).toBe("Copied path $.service");
+    await vi.advanceTimersByTimeAsync(1800);
+    expect(host.querySelector(".json-status-pill")).toBeNull();
+
+    vi.mocked(navigator.clipboard.writeText).mockRejectedValue(new Error("denied"));
+    click("Path", row("$.service"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.querySelector(".copy-error-note")?.textContent).toContain("denied");
+
+    const treePaths = treeWrites.mock.contexts.filter((el) =>
+      (el as Element).closest(".json-tree"),
+    );
+    treeWrites.mockRestore();
+    expect(treePaths).toHaveLength(0);
+    expectSettled();
+  });
+
   test("a copy that finishes after unmount starts no timer", async () => {
     const leaks = checkLeaks();
     mount();

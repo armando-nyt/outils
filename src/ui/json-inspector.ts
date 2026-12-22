@@ -86,13 +86,13 @@ export function JsonInspector(): View {
       statusMessage = `Copied ${label}`;
       statusTimer = setTimeout(() => {
         statusMessage = "";
-        render();
+        renderFeedback();
       }, 1800);
     } else {
       statusMessage = "";
       copyError = result.reason;
     }
-    render();
+    renderFeedback();
   }
 
   function setInput(nextText: string): void {
@@ -378,7 +378,6 @@ export function JsonInspector(): View {
       className: "panel json-tree-panel",
       "aria-labelledby": "json-tree-heading",
     });
-    let toolbar: View | null = null;
 
     return {
       node,
@@ -397,7 +396,6 @@ export function JsonInspector(): View {
         setText(cleanViewButton, cleanView ? "Exit clean view" : "Clean view");
 
         toolbar = cleanView ? null : (toolbar ?? Toolbar());
-        toolbar?.render();
         replace(node, header, toolbar?.node, tree);
 
         // Each parse makes a new tree object, so an edit rebuilds the rows.
@@ -427,6 +425,7 @@ export function JsonInspector(): View {
   let inputPanel: View | null = null;
   let copyErrorNote: HTMLElement | null = null;
   let treePanel: View | null = null;
+  let toolbar: View | null = null;
 
   function render(): void {
     node.className = cleanView ? "tool-view is-clean-view" : "tool-view";
@@ -434,14 +433,20 @@ export function JsonInspector(): View {
 
     inputPanel = cleanView ? null : (inputPanel ?? InputPanel());
     inputPanel?.render();
+    treePanel = parsed.ok ? (treePanel ?? TreePanel()) : null;
+    treePanel?.render();
+    if (!treePanel) toolbar = null;
+    renderFeedback();
+  }
+
+  // Copy messages change on their own, and a large tree is slow to walk for them.
+  function renderFeedback(): void {
+    toolbar?.render();
     copyErrorNote = copyError
       ? (copyErrorNote ?? html.p({ className: "copy-error-note", role: "alert" }))
       : null;
     if (copyErrorNote) setText(copyErrorNote, copyError);
-    treePanel = parsed.ok ? (treePanel ?? TreePanel()) : null;
-    treePanel?.render();
     setText(liveStatus, statusMessage);
-
     replace(stack, inputPanel?.node, copyErrorNote, treePanel?.node, liveStatus);
   }
 
