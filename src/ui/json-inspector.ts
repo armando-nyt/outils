@@ -11,6 +11,7 @@ import {
   summarizeContainer,
 } from "../json/index.js";
 import { copyToClipboard } from "./clipboard.js";
+import { setText, setValue, type View } from "./view.js";
 
 const SAMPLE_JSON = JSON.stringify(
   {
@@ -55,12 +56,6 @@ function prunePaths(paths: Set<string>, validPaths: ReadonlySet<string>): void {
     if (!validPaths.has(path)) paths.delete(path);
   }
 }
-
-function setText(node: HTMLElement, text: string): void {
-  if (node.textContent !== text) node.textContent = text;
-}
-
-type View = { node: HTMLElement; render: () => void };
 
 export function JsonInspector(): View {
   let rawInput = SAMPLE_JSON;
@@ -311,7 +306,7 @@ export function JsonInspector(): View {
         error,
       ),
       render() {
-        if (textarea.value !== rawInput) textarea.value = rawInput;
+        setValue(textarea, rawInput);
         textarea.className = parsed.ok ? "json-textarea" : "json-textarea is-invalid";
         textarea.setAttribute("aria-invalid", String(!parsed.ok));
         setText(error, parsed.ok ? "" : parsed.error.message);

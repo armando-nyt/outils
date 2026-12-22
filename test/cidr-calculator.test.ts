@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { dom } from "chico";
+import { replace } from "chico";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { CidrCalculator } from "../src/ui/cidr-calculator.js";
 
@@ -27,7 +27,6 @@ function getFieldValue(root: ParentNode, field: string): string {
 
 describe("CidrCalculator UI", () => {
   let container: HTMLDivElement;
-  let mounted: Node | Node[] | null = null;
 
   beforeEach(() => {
     container = document.createElement("div");
@@ -35,16 +34,13 @@ describe("CidrCalculator UI", () => {
   });
 
   afterEach(() => {
-    if (mounted) {
-      dom.unmount(mounted);
-      mounted = null;
-    }
+    replace(container);
     container.remove();
     vi.restoreAllMocks();
   });
 
   test("renders initial 192.168.1.10/24 calculation, valid <dl> structure, and 32-bit breakdown", () => {
-    mounted = dom.mount(container, CidrCalculator());
+    replace(container, CidrCalculator().node);
 
     expect(getFieldValue(container, "cidr")).toBe("192.168.1.0/24");
     expect(getFieldValue(container, "network")).toBe("192.168.1.0");
@@ -70,7 +66,7 @@ describe("CidrCalculator UI", () => {
   });
 
   test("splits pasted full CIDR notation cleanly and renders /31 semantics", () => {
-    mounted = dom.mount(container, CidrCalculator());
+    replace(container, CidrCalculator().node);
 
     const ipInput = container.querySelector<HTMLInputElement>("#ipv4-input");
     const prefixInput = container.querySelector<HTMLInputElement>("#prefix-input");
@@ -100,7 +96,7 @@ describe("CidrCalculator UI", () => {
   });
 
   test("does not prematurely rewrite IPv4 input when typing a slash", () => {
-    mounted = dom.mount(container, CidrCalculator());
+    replace(container, CidrCalculator().node);
 
     const ipInput = container.querySelector<HTMLInputElement>("#ipv4-input");
     const prefixInput = container.querySelector<HTMLInputElement>("#prefix-input");
@@ -112,7 +108,7 @@ describe("CidrCalculator UI", () => {
   });
 
   test("handles /32 host route via preset button without trailing bit boundary", () => {
-    mounted = dom.mount(container, CidrCalculator());
+    replace(container, CidrCalculator().node);
 
     const preset32 = Array.from(container.querySelectorAll<HTMLButtonElement>(".preset-btn")).find(
       (btn) => btn.textContent === "/32",
@@ -132,7 +128,7 @@ describe("CidrCalculator UI", () => {
   });
 
   test("retains last valid prefix on slider when prefix input is temporarily cleared", () => {
-    mounted = dom.mount(container, CidrCalculator());
+    replace(container, CidrCalculator().node);
 
     const prefixInput = container.querySelector<HTMLInputElement>("#prefix-input");
     const slider = container.querySelector<HTMLInputElement>("#prefix-slider");
@@ -154,7 +150,7 @@ describe("CidrCalculator UI", () => {
   });
 
   test("displays accessible validation errors and hides stale results on invalid input", () => {
-    mounted = dom.mount(container, CidrCalculator());
+    replace(container, CidrCalculator().node);
 
     const ipInput = container.querySelector<HTMLInputElement>("#ipv4-input");
     const ipError = container.querySelector<HTMLElement>("#ipv4-error");
@@ -179,7 +175,7 @@ describe("CidrCalculator UI", () => {
       value: { writeText },
     });
 
-    mounted = dom.mount(container, CidrCalculator());
+    replace(container, CidrCalculator().node);
 
     const networkCopyBtn = container.querySelector<HTMLButtonElement>(
       '[data-field="network"] .copy-btn',

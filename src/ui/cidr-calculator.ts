@@ -1,5 +1,4 @@
-import type { Readable } from "chico";
-import { computed, html, signal, Text, When } from "chico";
+import { html, onCleanup, replace } from "chico";
 import {
   type CidrCalculation,
   calculateCidr,
@@ -9,220 +8,270 @@ import {
   parseIpv4,
   parsePrefix,
 } from "../cidr/index.js";
-import { copyToClipboard } from "./clipboard.js";
+import { createCopier } from "./copy.js";
+import { setText, setValue, type View } from "./view.js";
 
 const COMMON_PREFIXES = [8, 16, 22, 24, 30, 31, 32] as const;
 
-type ResultRowConfig = {
+type ResultField = {
   id: string;
   label: string;
-  value: Readable<string>;
-  copyValue: Readable<string | null>;
+  value: (calc: CidrCalculation) => string | null;
+  display?: (calc: CidrCalculation) => string;
 };
+
+const RESULT_FIELDS: readonly ResultField[] = [
+  { id: "cidr", label: "CIDR notation", value: (calc) => calc.cidrNotation },
+  { id: "network", label: "Network address", value: (calc) => calc.networkAddress },
+  { id: "subnet-mask", label: "Subnet mask", value: (calc) => calc.subnetMask },
+  { id: "wildcard-mask", label: "Wildcard mask", value: (calc) => calc.wildcardMask },
+  {
+    id: "broadcast",
+    label: "Broadcast address",
+    value: (calc) => calc.broadcastAddress,
+    display: (calc) => calc.broadcastAddress ?? "Not applicable",
+  },
+  { id: "first-usable", label: "First usable address", value: (calc) => calc.firstUsableAddress },
+  { id: "last-usable", label: "Last usable address", value: (calc) => calc.lastUsableAddress },
+  {
+    id: "total-addresses",
+    label: "Total addresses",
+    value: (calc) => String(calc.totalAddresses),
+    display: (calc) => formatCount(calc.totalAddresses),
+  },
+  {
+    id: "usable-hosts",
+    label: "Usable host addresses",
+    value: (calc) => String(calc.usableHostAddresses),
+    display: (calc) => formatCount(calc.usableHostAddresses),
+  },
+];
 
 function formatCount(value: number): string {
   return value.toLocaleString("en-US");
 }
 
-export function CidrCalculator(): HTMLElement {
-  const ipInput = signal("192.168.1.10");
-  const prefixInput = signal("24");
-  const lastValidPrefix = signal("24");
-  const copiedKey = signal<string | null>(null);
-  const copyError = signal("");
-  const copyAnnouncement = signal("");
-  let copyTimer: ReturnType<typeof setTimeout> | null = null;
-  let copyRequestId = 0;
+function describeSpecialSemantics(calc: CidrCalculation): string {
+  if (calc.kind === "point-to-point") {
+    return "/31 point-to-point network (RFC 3021): both addresses are usable host addresses and there is no broadcast address.";
+  }
+  if (calc.kind === "host") {
+    return "/32 host route: represents a single IPv4 address with no broadcast address.";
+  }
+  return "";
+}
 
-  function clearCopyState(): void {
-    copyRequestId += 1;
-    if (copyTimer !== null) {
-      clearTimeout(copyTimer);
-      copyTimer = null;
-    }
-    copiedKey.set(null);
-    copyError.set("");
-    copyAnnouncement.set("");
+export function CidrCalculator(): View {
+  let ip = "192.168.1.10";
+  let prefix = "24";
+  let lastValidPrefix = "24";
+  let calculation: CidrCalculation | null = null;
+  const copier = createCopier(render);
+
+  function setInputs(next: { ip?: string; prefix?: string }): void {
+    copier.clear();
+    ip = next.ip ?? ip;
+    prefix = next.prefix ?? prefix;
+    calculate();
+    render();
   }
 
-  const parsedIp = computed(() => parseIpv4(ipInput.get()));
-  const parsedPrefix = computed(() => parsePrefix(prefixInput.get()));
-
-  const ipError = computed(() => {
-    const result = parsedIp.get();
-    return result.ok ? "" : result.error;
-  });
-
-  const prefixError = computed(() => {
-    const result = parsedPrefix.get();
-    return result.ok ? "" : result.error;
-  });
-
-  const calculation = computed<CidrCalculation | null>(() => {
-    const ipResult = parsedIp.get();
-    const prefixResult = parsedPrefix.get();
-    if (!ipResult.ok || !prefixResult.ok) return null;
-    return calculateCidr(ipResult.value, prefixResult.value);
-  });
-
-  const hasValidCalculation = computed(() => calculation.get() !== null);
-  const hasCopyError = computed(() => copyError.get().length > 0);
-
-  const sliderAriaValueText = computed(() => `/${lastValidPrefix.get()}`);
-
-  const activePrefix = computed(() => {
-    const result = parsedPrefix.get();
-    return result.ok ? result.value : null;
-  });
-
-  const specialSemanticsNote = computed(() => {
-    const calc = calculation.get();
-    if (!calc) return "";
-    if (calc.kind === "point-to-point") {
-      return "/31 point-to-point network (RFC 3021): both addresses are usable host addresses and there is no broadcast address.";
-    }
-    if (calc.kind === "host") {
-      return "/32 host route: represents a single IPv4 address with no broadcast address.";
-    }
-    return "";
-  });
-
-  const hasSpecialSemanticsNote = computed(() => specialSemanticsNote.get().length > 0);
-
-  async function handleCopy(key: string, label: string, value: string | null): Promise<void> {
-    if (value === null) return;
-
-    const requestId = ++copyRequestId;
-    if (copyTimer !== null) {
-      clearTimeout(copyTimer);
-      copyTimer = null;
-    }
-
-    const result = await copyToClipboard(value);
-    if (requestId !== copyRequestId) return;
-
-    if (result.ok) {
-      copyError.set("");
-      copiedKey.set(key);
-      copyAnnouncement.set(`Copied ${label}: ${value}`);
-      copyTimer = setTimeout(() => {
-        if (requestId !== copyRequestId) return;
-        copiedKey.set(null);
-        copyAnnouncement.set("");
-        copyTimer = null;
-      }, 1800);
-    } else {
-      copiedKey.set(null);
-      copyError.set(result.reason);
-      copyAnnouncement.set(result.reason);
-    }
+  function calculate(): void {
+    const parsedIp = parseIpv4(ip);
+    const parsedPrefix = parsePrefix(prefix);
+    if (parsedPrefix.ok) lastValidPrefix = String(parsedPrefix.value);
+    calculation =
+      parsedIp.ok && parsedPrefix.ok ? calculateCidr(parsedIp.value, parsedPrefix.value) : null;
   }
 
-  function createCopyButton(
+  function CopyButton(
     key: string,
     label: string,
-    copyValue: Readable<string | null>,
-  ): HTMLButtonElement {
-    const isCopied = computed(() => copiedKey.get() === key);
-    const isDisabled = computed(() => copyValue.get() === null);
-    const buttonText = computed(() => (isCopied.get() ? "Copied" : "Copy"));
-    const buttonClass = computed(() => (isCopied.get() ? "copy-btn is-copied" : "copy-btn"));
-
-    return html.button(
-      {
-        type: "button",
-        className: buttonClass,
-        disabled: isDisabled,
-        "aria-label": `Copy ${label}`,
-        onclick: () => {
-          void handleCopy(key, label, copyValue.get());
-        },
-      },
-      Text(buttonText),
-    );
+    value: (calc: CidrCalculation) => string | null,
+  ): View {
+    return copier.Button({
+      key,
+      label,
+      value: () => calculation && value(calculation),
+      message: (copied) => `Copied ${label}: ${copied}`,
+    });
   }
 
-  function createResultRow(config: ResultRowConfig): HTMLElement {
-    return html.div(
-      { className: "result-row", "data-field": config.id },
-      html.dt({ className: "result-label" }, config.label),
-      html.dd(
-        { className: "result-value-group" },
-        html.code({ className: "result-value" }, Text(config.value)),
-        createCopyButton(config.id, config.label, config.copyValue),
+  function ResultRow(field: ResultField): View {
+    const value = html.code({ className: "result-value" });
+    const copyButton = CopyButton(field.id, field.label, field.value);
+
+    return {
+      node: html.div(
+        { className: "result-row", "data-field": field.id },
+        html.dt({ className: "result-label" }, field.label),
+        html.dd({ className: "result-value-group" }, value, copyButton.node),
+      ),
+      render() {
+        if (!calculation) return;
+        setText(value, (field.display ?? field.value)(calculation) ?? "");
+        copyButton.render();
+      },
+    };
+  }
+
+  function BitCell(index: number): View {
+    const node = html.span({ "data-bit-index": index });
+    return {
+      node,
+      render() {
+        if (!calculation) return;
+        const { networkBitCount, binaryAddress } = calculation;
+        const role = index < networkBitCount ? "network" : "host";
+        const isBoundary = networkBitCount < 32 && index === networkBitCount - 1;
+        node.className = `bit-cell is-${role}${isBoundary ? " is-boundary" : ""}`;
+        node.dataset.bitRole = role;
+        setText(node, binaryAddress[index] ?? "0");
+      },
+    };
+  }
+
+  function OctetCard(octetIndex: number): View {
+    const decimal = html.code({ className: "octet-decimal" });
+    const cells = Array.from({ length: 8 }, (_, bit) => BitCell(octetIndex * 8 + bit));
+
+    return {
+      node: html.div(
+        { className: "octet-card" },
+        html.div(
+          { className: "octet-header" },
+          html.span({ className: "octet-label" }, `Octet ${octetIndex + 1}`),
+          decimal,
+        ),
+        html.div(
+          { className: "octet-bits" },
+          cells.map((cell) => cell.node),
+        ),
+      ),
+      render() {
+        if (!calculation) return;
+        setText(decimal, String(ipv4ToOctets(calculation.inputInt)[octetIndex]));
+        for (const cell of cells) cell.render();
+      },
+    };
+  }
+
+  function BitVisualizer(): View {
+    const copyButton = CopyButton("binary", "binary representation", (calc) =>
+      calc.binaryOctets.join("."),
+    );
+    const networkBits = html.span();
+    const hostBits = html.span();
+    const octets = [0, 1, 2, 3].map(OctetCard);
+    const dotted = html.code({ className: "binary-dotted" });
+
+    return {
+      node: html.section(
+        { className: "panel binary-panel", "aria-labelledby": "binary-heading" },
+        html.div(
+          { className: "panel-header" },
+          html.h2({ id: "binary-heading", className: "panel-title" }, "Binary representation"),
+          copyButton.node,
+        ),
+        html.div(
+          { className: "bit-legend" },
+          html.span(
+            { className: "legend-item" },
+            html.span({ className: "legend-swatch is-network", "aria-hidden": true }),
+            networkBits,
+          ),
+          html.span(
+            { className: "legend-item" },
+            html.span({ className: "legend-swatch is-host", "aria-hidden": true }),
+            hostBits,
+          ),
+        ),
+        html.div(
+          { className: "octets-grid" },
+          octets.map((octet) => octet.node),
+        ),
+        html.p({ className: "binary-summary" }, dotted),
+      ),
+      render() {
+        if (!calculation) return;
+        copyButton.render();
+        setText(networkBits, `Network bits (${calculation.networkBitCount})`);
+        setText(hostBits, `Host bits (${calculation.hostBitCount})`);
+        for (const octet of octets) octet.render();
+        setText(dotted, calculation.binaryOctets.join("."));
+      },
+    };
+  }
+
+  function Results(): View {
+    const rows = RESULT_FIELDS.map(ResultRow);
+    const details = html.section(
+      { className: "panel results-panel", "aria-labelledby": "results-heading" },
+      html.h2({ id: "results-heading", className: "panel-title" }, "Subnet details"),
+      html.dl(
+        { className: "results-list" },
+        rows.map((row) => row.node),
       ),
     );
+    const bits = BitVisualizer();
+    const node = html.div({ className: "results-stack" });
+    let semanticsNote: HTMLElement | null = null;
+    let copyErrorNote: HTMLElement | null = null;
+
+    return {
+      node,
+      render() {
+        if (!calculation) return;
+        for (const row of rows) row.render();
+        bits.render();
+
+        const semantics = describeSpecialSemantics(calculation);
+        semanticsNote = semantics
+          ? (semanticsNote ?? html.p({ className: "semantics-note", role: "status" }))
+          : null;
+        if (semanticsNote) setText(semanticsNote, semantics);
+        copyErrorNote = copier.error
+          ? (copyErrorNote ?? html.p({ className: "copy-error-note", role: "alert" }))
+          : null;
+        if (copyErrorNote) setText(copyErrorNote, copier.error);
+        replace(node, semanticsNote, copyErrorNote, details, bits.node);
+      },
+    };
   }
 
   const ipField = html.input({
     id: "ipv4-input",
     type: "text",
-    className: computed(() => (ipError.get() ? "text-input is-invalid" : "text-input")),
-    value: ipInput.get(),
     inputMode: "decimal",
     autocomplete: "off",
     spellcheck: false,
     placeholder: "192.168.1.10",
-    "aria-invalid": computed(() => (ipError.get() ? "true" : "false")),
     "aria-describedby": "ipv4-hint ipv4-error",
-    onpaste: (event: Event) => {
-      const clipboardEvent = event as ClipboardEvent;
-      const pasted = clipboardEvent.clipboardData?.getData("text");
+    onpaste: (event) => {
+      const pasted = event.clipboardData?.getData("text");
       if (!pasted?.includes("/")) return;
 
       const parsed = parseCidr(pasted);
       if (!parsed.ok) return;
 
-      clipboardEvent.preventDefault();
-      const nextIp = formatIpv4(parsed.value.ip);
-      const nextPrefix = String(parsed.value.prefix);
-      clearCopyState();
-      ipInput.set(nextIp);
-      prefixInput.set(nextPrefix);
-      lastValidPrefix.set(nextPrefix);
-      ipField.value = nextIp;
-      prefixNumberField.value = nextPrefix;
+      event.preventDefault();
+      setInputs({ ip: formatIpv4(parsed.value.ip), prefix: String(parsed.value.prefix) });
     },
-    oninput: (event: Event) => {
-      const target = event.currentTarget as HTMLInputElement;
-      clearCopyState();
-      ipInput.set(target.value);
-    },
+    oninput: () => setInputs({ ip: ipField.value }),
   });
+  const ipError = html.p({ id: "ipv4-error", className: "field-error", role: "alert" });
 
-  const prefixNumberField = html.input({
+  const prefixField = html.input({
     id: "prefix-input",
     type: "text",
-    className: computed(() =>
-      prefixError.get()
-        ? "text-input prefix-text-input is-invalid"
-        : "text-input prefix-text-input",
-    ),
-    value: prefixInput.get(),
     inputMode: "numeric",
     autocomplete: "off",
     spellcheck: false,
     placeholder: "24",
-    "aria-invalid": computed(() => (prefixError.get() ? "true" : "false")),
     "aria-describedby": "prefix-error",
-    oninput: (event: Event) => {
-      const target = event.currentTarget as HTMLInputElement;
-      clearCopyState();
-      prefixInput.set(target.value);
-      const parsed = parsePrefix(target.value);
-      if (parsed.ok) {
-        lastValidPrefix.set(String(parsed.value));
-      }
-    },
+    oninput: () => setInputs({ prefix: prefixField.value }),
   });
-
-  function setPrefixValue(prefix: number): void {
-    const next = String(prefix);
-    clearCopyState();
-    prefixInput.set(next);
-    lastValidPrefix.set(next);
-    prefixNumberField.value = next;
-  }
+  const prefixError = html.p({ id: "prefix-error", className: "field-error", role: "alert" });
 
   const prefixSlider = html.input({
     id: "prefix-slider",
@@ -231,194 +280,92 @@ export function CidrCalculator(): HTMLElement {
     min: "0",
     max: "32",
     step: "1",
-    value: lastValidPrefix,
     "aria-label": "Prefix length slider",
-    "aria-valuetext": sliderAriaValueText,
-    oninput: (event: Event) => {
-      const target = event.currentTarget as HTMLInputElement;
-      clearCopyState();
-      prefixInput.set(target.value);
-      lastValidPrefix.set(target.value);
-      prefixNumberField.value = target.value;
-    },
+    oninput: () => setInputs({ prefix: prefixSlider.value }),
   });
 
-  const resultRows: ResultRowConfig[] = [
-    {
-      id: "cidr",
-      label: "CIDR notation",
-      value: computed(() => calculation.get()?.cidrNotation ?? "—"),
-      copyValue: computed(() => calculation.get()?.cidrNotation ?? null),
-    },
-    {
-      id: "network",
-      label: "Network address",
-      value: computed(() => calculation.get()?.networkAddress ?? "—"),
-      copyValue: computed(() => calculation.get()?.networkAddress ?? null),
-    },
-    {
-      id: "subnet-mask",
-      label: "Subnet mask",
-      value: computed(() => calculation.get()?.subnetMask ?? "—"),
-      copyValue: computed(() => calculation.get()?.subnetMask ?? null),
-    },
-    {
-      id: "wildcard-mask",
-      label: "Wildcard mask",
-      value: computed(() => calculation.get()?.wildcardMask ?? "—"),
-      copyValue: computed(() => calculation.get()?.wildcardMask ?? null),
-    },
-    {
-      id: "broadcast",
-      label: "Broadcast address",
-      value: computed(() => {
-        const calc = calculation.get();
-        if (!calc) return "—";
-        return calc.broadcastAddress ?? "Not applicable";
-      }),
-      copyValue: computed(() => calculation.get()?.broadcastAddress ?? null),
-    },
-    {
-      id: "first-usable",
-      label: "First usable address",
-      value: computed(() => calculation.get()?.firstUsableAddress ?? "—"),
-      copyValue: computed(() => calculation.get()?.firstUsableAddress ?? null),
-    },
-    {
-      id: "last-usable",
-      label: "Last usable address",
-      value: computed(() => calculation.get()?.lastUsableAddress ?? "—"),
-      copyValue: computed(() => calculation.get()?.lastUsableAddress ?? null),
-    },
-    {
-      id: "total-addresses",
-      label: "Total addresses",
-      value: computed(() => {
-        const calc = calculation.get();
-        return calc ? formatCount(calc.totalAddresses) : "—";
-      }),
-      copyValue: computed(() => {
-        const calc = calculation.get();
-        return calc ? String(calc.totalAddresses) : null;
-      }),
-    },
-    {
-      id: "usable-hosts",
-      label: "Usable host addresses",
-      value: computed(() => {
-        const calc = calculation.get();
-        return calc ? formatCount(calc.usableHostAddresses) : "—";
-      }),
-      copyValue: computed(() => {
-        const calc = calculation.get();
-        return calc ? String(calc.usableHostAddresses) : null;
-      }),
-    },
-  ];
+  const presets = COMMON_PREFIXES.map((preset) => ({
+    preset: String(preset),
+    node: html.button(
+      { type: "button", onclick: () => setInputs({ prefix: String(preset) }) },
+      `/${preset}`,
+    ),
+  }));
 
-  const dottedBinary = computed(() => {
-    const calc = calculation.get();
-    return calc ? calc.binaryOctets.join(".") : null;
-  });
-
-  const networkBitCountLabel = computed(() => {
-    const calc = calculation.get();
-    return calc ? `Network bits (${calc.networkBitCount})` : "Network bits";
-  });
-
-  const hostBitCountLabel = computed(() => {
-    const calc = calculation.get();
-    return calc ? `Host bits (${calc.hostBitCount})` : "Host bits";
-  });
-
-  function BitVisualizer(): HTMLElement {
-    const octetCards = [0, 1, 2, 3].map((octetIndex) => {
-      const octetDecimal = computed(() => {
-        const calc = calculation.get();
-        if (!calc) return "—";
-        return String(ipv4ToOctets(calc.inputInt)[octetIndex]);
-      });
-
-      const bitCells = Array.from({ length: 8 }, (_, bitInOctet) => {
-        const globalBitIndex = octetIndex * 8 + bitInOctet;
-
-        const bitChar = computed(() => {
-          const calc = calculation.get();
-          return calc ? (calc.binaryAddress[globalBitIndex] ?? "0") : "0";
-        });
-
-        const bitRole = computed(() => {
-          const calc = calculation.get();
-          if (!calc) return "host";
-          return globalBitIndex < calc.networkBitCount ? "network" : "host";
-        });
-
-        const isBoundary = computed(() => {
-          const calc = calculation.get();
-          if (!calc) return false;
-          return (
-            calc.networkBitCount > 0 &&
-            calc.networkBitCount < 32 &&
-            globalBitIndex === calc.networkBitCount - 1
-          );
-        });
-
-        const cellClass = computed(() => {
-          const roleClass =
-            bitRole.get() === "network" ? "bit-cell is-network" : "bit-cell is-host";
-          return isBoundary.get() ? `${roleClass} is-boundary` : roleClass;
-        });
-
-        return html.span(
-          {
-            className: cellClass,
-            "data-bit-index": String(globalBitIndex),
-            "data-bit-role": bitRole,
-          },
-          Text(bitChar),
-        );
-      });
-
-      return html.div(
-        { className: "octet-card" },
+  const main = html.div({ className: "calculator-main" });
+  const inputPanel = html.section(
+    { className: "panel input-panel", "aria-labelledby": "input-heading" },
+    html.h2({ id: "input-heading", className: "sr-only" }, "CIDR input"),
+    html.div(
+      { className: "input-grid" },
+      html.div(
+        { className: "field-group" },
+        html.label({ htmlFor: "ipv4-input", className: "field-label" }, "IPv4 address"),
+        ipField,
+        html.p(
+          { id: "ipv4-hint", className: "field-hint" },
+          "Paste full CIDR (e.g. 10.0.0.1/22) to fill both fields.",
+        ),
+        ipError,
+      ),
+      html.div(
+        { className: "field-group prefix-group" },
+        html.label({ htmlFor: "prefix-input", className: "field-label" }, "Prefix length"),
         html.div(
-          { className: "octet-header" },
-          html.span({ className: "octet-label" }, `Octet ${octetIndex + 1}`),
-          html.code({ className: "octet-decimal" }, Text(octetDecimal)),
+          { className: "prefix-input-row" },
+          html.span({ className: "prefix-slash", "aria-hidden": true }, "/"),
+          prefixField,
         ),
-        html.div({ className: "octet-bits" }, bitCells),
-      );
-    });
+        prefixError,
+      ),
+    ),
+    html.div(
+      { className: "slider-row" },
+      html.div(
+        { className: "slider-labels" },
+        ["/0", "/8", "/16", "/24", "/32"].map((bound) =>
+          html.span({ className: "slider-bound" }, bound),
+        ),
+      ),
+      prefixSlider,
+    ),
+    html.div(
+      { className: "presets-row", role: "group", "aria-label": "Common prefix lengths" },
+      presets.map((preset) => preset.node),
+    ),
+  );
+  const liveStatus = html.div({ className: "sr-only", role: "status", "aria-live": "polite" });
+  let results: View | null = null;
 
-    return html.section(
-      { className: "panel binary-panel", "aria-labelledby": "binary-heading" },
-      html.div(
-        { className: "panel-header" },
-        html.h2({ id: "binary-heading", className: "panel-title" }, "Binary representation"),
-        createCopyButton("binary", "binary representation", dottedBinary),
-      ),
-      html.div(
-        { className: "bit-legend" },
-        html.span(
-          { className: "legend-item" },
-          html.span({ className: "legend-swatch is-network", "aria-hidden": "true" }),
-          Text(networkBitCountLabel),
-        ),
-        html.span(
-          { className: "legend-item" },
-          html.span({ className: "legend-swatch is-host", "aria-hidden": "true" }),
-          Text(hostBitCountLabel),
-        ),
-      ),
-      html.div({ className: "octets-grid" }, octetCards),
-      html.p(
-        { className: "binary-summary" },
-        html.code({ className: "binary-dotted" }, Text(computed(() => dottedBinary.get() ?? "—"))),
-      ),
-    );
+  function render(): void {
+    const parsedIp = parseIpv4(ip);
+    const parsedPrefix = parsePrefix(prefix);
+
+    setValue(ipField, ip);
+    ipField.className = parsedIp.ok ? "text-input" : "text-input is-invalid";
+    ipField.setAttribute("aria-invalid", String(!parsedIp.ok));
+    setText(ipError, parsedIp.ok ? "" : parsedIp.error);
+
+    setValue(prefixField, prefix);
+    prefixField.className = `text-input prefix-text-input${parsedPrefix.ok ? "" : " is-invalid"}`;
+    prefixField.setAttribute("aria-invalid", String(!parsedPrefix.ok));
+    setText(prefixError, parsedPrefix.ok ? "" : parsedPrefix.error);
+
+    setValue(prefixSlider, lastValidPrefix);
+    prefixSlider.setAttribute("aria-valuetext", `/${lastValidPrefix}`);
+    for (const { preset, node } of presets) {
+      const isActive = parsedPrefix.ok && preset === lastValidPrefix;
+      node.className = isActive ? "preset-btn is-active" : "preset-btn";
+      node.setAttribute("aria-pressed", String(isActive));
+    }
+
+    results = calculation ? (results ?? Results()) : null;
+    results?.render();
+    setText(liveStatus, copier.announcement);
+    replace(main, inputPanel, results?.node, liveStatus);
   }
 
-  return html.div(
+  const node = html.div(
     { className: "tool-view" },
     html.div(
       { className: "tool-header" },
@@ -428,90 +375,11 @@ export function CidrCalculator(): HTMLElement {
         "All calculations run locally in your browser. Inputs are never sent over the network.",
       ),
     ),
-    html.div(
-      { className: "calculator-main" },
-      html.section(
-        { className: "panel input-panel", "aria-labelledby": "input-heading" },
-        html.h2({ id: "input-heading", className: "sr-only" }, "CIDR input"),
-        html.div(
-          { className: "input-grid" },
-          html.div(
-            { className: "field-group" },
-            html.label({ htmlFor: "ipv4-input", className: "field-label" }, "IPv4 address"),
-            ipField,
-            html.p(
-              { id: "ipv4-hint", className: "field-hint" },
-              "Paste full CIDR (e.g. 10.0.0.1/22) to fill both fields.",
-            ),
-            html.p({ id: "ipv4-error", className: "field-error", role: "alert" }, Text(ipError)),
-          ),
-          html.div(
-            { className: "field-group prefix-group" },
-            html.label({ htmlFor: "prefix-input", className: "field-label" }, "Prefix length"),
-            html.div(
-              { className: "prefix-input-row" },
-              html.span({ className: "prefix-slash", "aria-hidden": "true" }, "/"),
-              prefixNumberField,
-            ),
-            html.p(
-              { id: "prefix-error", className: "field-error", role: "alert" },
-              Text(prefixError),
-            ),
-          ),
-        ),
-        html.div(
-          { className: "slider-row" },
-          html.div(
-            { className: "slider-labels" },
-            html.span({ className: "slider-bound" }, "/0"),
-            html.span({ className: "slider-bound" }, "/8"),
-            html.span({ className: "slider-bound" }, "/16"),
-            html.span({ className: "slider-bound" }, "/24"),
-            html.span({ className: "slider-bound" }, "/32"),
-          ),
-          prefixSlider,
-        ),
-        html.div(
-          { className: "presets-row", role: "group", "aria-label": "Common prefix lengths" },
-          COMMON_PREFIXES.map((prefix) =>
-            html.button(
-              {
-                type: "button",
-                className: computed(() =>
-                  activePrefix.get() === prefix ? "preset-btn is-active" : "preset-btn",
-                ),
-                "aria-pressed": computed(() => (activePrefix.get() === prefix ? "true" : "false")),
-                onclick: () => setPrefixValue(prefix),
-              },
-              `/${prefix}`,
-            ),
-          ),
-        ),
-      ),
-      When(hasValidCalculation, () =>
-        html.div(
-          { className: "results-stack" },
-          When(hasSpecialSemanticsNote, () =>
-            html.p({ className: "semantics-note", role: "status" }, Text(specialSemanticsNote)),
-          ),
-          When(hasCopyError, () =>
-            html.p({ className: "copy-error-note", role: "alert" }, Text(copyError)),
-          ),
-          html.section(
-            { className: "panel results-panel", "aria-labelledby": "results-heading" },
-            html.h2({ id: "results-heading", className: "panel-title" }, "Subnet details"),
-            html.dl(
-              { className: "results-list" },
-              resultRows.map((row) => createResultRow(row)),
-            ),
-          ),
-          BitVisualizer(),
-        ),
-      ),
-      html.div(
-        { className: "sr-only", role: "status", "aria-live": "polite" },
-        Text(copyAnnouncement),
-      ),
-    ),
+    main,
   );
+  onCleanup(node, copier.clear);
+
+  calculate();
+  render();
+  return { node, render };
 }

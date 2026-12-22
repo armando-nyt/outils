@@ -1,4 +1,4 @@
-import { computed, dom, html, signal, Text, When } from "chico";
+import { html, list, onCleanup, replace } from "chico";
 import {
   type DecodedJwt,
   decodeJwt,
@@ -8,7 +8,8 @@ import {
   type JwtTimeStatus,
   type JwtWarning,
 } from "../jwt/index.js";
-import { copyToClipboard } from "./clipboard.js";
+import { createCopier } from "./copy.js";
+import { setText, setValue, type View } from "./view.js";
 
 const SAMPLE_SIGNATURE_BYTES = new Uint8Array([
   0x4f, 0x91, 0xc3, 0x2a, 0x7b, 0x18, 0xe4, 0x55, 0x90, 0x3d, 0x62, 0xab, 0x11, 0xef, 0x08, 0x74,
@@ -65,109 +66,16 @@ function warningBadgeLabel(warning: JwtWarning): string | null {
   }
 }
 
-export function JwtInspector(): HTMLElement {
-  const rawInput = signal("");
-  const copiedKey = signal<string | null>(null);
-  const copyError = signal("");
-  const copyAnnouncement = signal("");
-  let copyTimer: ReturnType<typeof setTimeout> | null = null;
-  let copyRequestId = 0;
+export function JwtInspector(): View {
+  let rawInput = "";
+  let decoded = decodeJwt(rawInput);
+  const copier = createCopier(render);
 
-  function clearCopyState(): void {
-    copyRequestId += 1;
-    if (copyTimer !== null) {
-      clearTimeout(copyTimer);
-      copyTimer = null;
-    }
-    copiedKey.set(null);
-    copyError.set("");
-    copyAnnouncement.set("");
-  }
-
-  async function handleCopy(key: string, label: string, value: string): Promise<void> {
-    const requestId = ++copyRequestId;
-    if (copyTimer !== null) {
-      clearTimeout(copyTimer);
-      copyTimer = null;
-    }
-
-    const result = await copyToClipboard(value);
-    if (requestId !== copyRequestId) return;
-
-    if (result.ok) {
-      copyError.set("");
-      copiedKey.set(key);
-      copyAnnouncement.set(`Copied ${label}`);
-      copyTimer = setTimeout(() => {
-        if (requestId !== copyRequestId) return;
-        copiedKey.set(null);
-        copyAnnouncement.set("");
-        copyTimer = null;
-      }, 1800);
-    } else {
-      copiedKey.set(null);
-      copyError.set(result.reason);
-      copyAnnouncement.set(result.reason);
-    }
-  }
-
-  function createCopyButton(
-    key: string,
-    label: string,
-    value: string,
-    disabled = false,
-  ): HTMLButtonElement {
-    const isCopied = computed(() => copiedKey.get() === key);
-    const buttonText = computed(() => (isCopied.get() ? "Copied" : "Copy"));
-    const buttonClass = computed(() => (isCopied.get() ? "copy-btn is-copied" : "copy-btn"));
-
-    return html.button(
-      {
-        type: "button",
-        className: buttonClass,
-        disabled,
-        "aria-label": `Copy ${label}`,
-        onclick: () => {
-          void handleCopy(key, label, value);
-        },
-      },
-      Text(buttonText),
-    );
-  }
-
-  const decoded = computed(() => decodeJwt(rawInput.get()));
-
-  const errorMessage = computed(() => {
-    const result = decoded.get();
-    if (result.ok || result.error.kind === "empty") return "";
-    return result.error.message;
-  });
-
-  const hasError = computed(() => errorMessage.get().length > 0);
-  const hasCopyError = computed(() => copyError.get().length > 0);
-  const isEmptyInput = computed(() => rawInput.get().length === 0);
-
-  const textarea = html.textarea({
-    id: "jwt-input",
-    className: computed(() => (hasError.get() ? "jwt-textarea is-invalid" : "jwt-textarea")),
-    value: rawInput.get(),
-    rows: 4,
-    spellcheck: false,
-    autocomplete: "off",
-    placeholder: "Paste a JWT (header.payload.signature) or Bearer <token>…",
-    "aria-invalid": computed(() => (hasError.get() ? "true" : "false")),
-    "aria-describedby": "jwt-error",
-    oninput: (event: Event) => {
-      const target = event.currentTarget as HTMLTextAreaElement;
-      clearCopyState();
-      rawInput.set(target.value);
-    },
-  });
-
-  function replaceInput(nextValue: string): void {
-    clearCopyState();
-    rawInput.set(nextValue);
-    textarea.value = nextValue;
+  function setInput(next: string): void {
+    copier.clear();
+    rawInput = next;
+    decoded = decodeJwt(rawInput);
+    render();
   }
 
   function renderStatusBar(jwt: DecodedJwt): HTMLElement {
@@ -236,17 +144,17 @@ export function JwtInspector(): HTMLElement {
           { className: "jwt-segment-legend" },
           html.span(
             { className: "legend-item" },
-            html.span({ className: "jwt-swatch is-header", "aria-hidden": "true" }),
+            html.span({ className: "jwt-swatch is-header", "aria-hidden": true }),
             `Header (${header.length} chars)`,
           ),
           html.span(
             { className: "legend-item" },
-            html.span({ className: "jwt-swatch is-payload", "aria-hidden": "true" }),
+            html.span({ className: "jwt-swatch is-payload", "aria-hidden": true }),
             `Payload (${payload.length} chars)`,
           ),
           html.span(
             { className: "legend-item" },
-            html.span({ className: "jwt-swatch is-signature", "aria-hidden": "true" }),
+            html.span({ className: "jwt-swatch is-signature", "aria-hidden": true }),
             `Signature (${signature.length} chars)`,
           ),
         ),
@@ -254,9 +162,9 @@ export function JwtInspector(): HTMLElement {
       html.div(
         { className: "jwt-segments-code", "aria-label": "Color-coded JWT segments" },
         html.span({ className: "jwt-seg is-header", "data-segment": "header" }, header),
-        html.span({ className: "jwt-seg-dot", "aria-hidden": "true" }, "."),
+        html.span({ className: "jwt-seg-dot", "aria-hidden": true }, "."),
         html.span({ className: "jwt-seg is-payload", "data-segment": "payload" }, payload),
-        html.span({ className: "jwt-seg-dot", "aria-hidden": "true" }, "."),
+        html.span({ className: "jwt-seg-dot", "aria-hidden": true }, "."),
         signature.length > 0
           ? html.span({ className: "jwt-seg is-signature", "data-segment": "signature" }, signature)
           : html.span(
@@ -333,20 +241,30 @@ export function JwtInspector(): HTMLElement {
     return html.p({ className: "jwt-panel-meta" }, parts.join(" · "));
   }
 
-  function renderJsonPanels(jwt: DecodedJwt): HTMLElement {
-    return html.div(
+  function JsonPanels(jwt: DecodedJwt): View {
+    const copyHeader = copier.Button({
+      key: "header",
+      label: "header JSON",
+      value: () => jwt.header.formattedJson,
+    });
+    const copyPayload = copier.Button({
+      key: "payload",
+      label: "payload JSON",
+      value: () => jwt.payload.formattedJson,
+    });
+    const node = html.div(
       { className: "jwt-json-grid" },
       html.section(
         { className: "panel jwt-json-panel", "aria-labelledby": "jwt-header-heading" },
         html.div(
           { className: "panel-header" },
           html.h2({ id: "jwt-header-heading", className: "panel-title" }, "Header"),
-          createCopyButton("header", "header JSON", jwt.header.formattedJson),
+          copyHeader.node,
         ),
         renderHeaderMetadataLine(jwt),
         html.pre(
           { className: "jwt-code-block", "data-panel": "header-json" },
-          html.code({}, jwt.header.formattedJson),
+          html.code(jwt.header.formattedJson),
         ),
       ),
       html.section(
@@ -354,21 +272,39 @@ export function JwtInspector(): HTMLElement {
         html.div(
           { className: "panel-header" },
           html.h2({ id: "jwt-payload-heading", className: "panel-title" }, "Payload"),
-          createCopyButton("payload", "payload JSON", jwt.payload.formattedJson),
+          copyPayload.node,
         ),
         html.pre(
           { className: "jwt-code-block", "data-panel": "payload-json" },
-          html.code({}, jwt.payload.formattedJson),
+          html.code(jwt.payload.formattedJson),
         ),
       ),
     );
+    return {
+      node,
+      render() {
+        copyHeader.render();
+        copyPayload.render();
+      },
+    };
   }
 
-  function renderSignaturePanel(jwt: DecodedJwt): HTMLElement {
+  function SignaturePanel(jwt: DecodedJwt): View {
     const { raw, byteLength, hex, isEmpty } = jwt.signature;
     const byteLabel = byteLength === 1 ? "1 byte" : `${byteLength} bytes`;
+    const copyRaw = copier.Button({
+      key: "sig-raw",
+      label: "signature Base64URL",
+      value: () => raw,
+    });
+    const copyHex = copier.Button({
+      key: "sig-hex",
+      label: "signature hex",
+      text: "Copy hex",
+      value: () => hex,
+    });
 
-    return html.section(
+    const node = html.section(
       { className: "panel jwt-signature-panel", "aria-labelledby": "jwt-signature-heading" },
       html.div(
         { className: "panel-header" },
@@ -377,24 +313,7 @@ export function JwtInspector(): HTMLElement {
           html.h2({ id: "jwt-signature-heading", className: "panel-title" }, "Signature"),
           html.span({ className: "jwt-signature-bytes" }, byteLabel),
         ),
-        html.div(
-          { className: "button-group" },
-          createCopyButton("sig-raw", "signature Base64URL", raw, isEmpty),
-          html.button(
-            {
-              type: "button",
-              className: computed(() =>
-                copiedKey.get() === "sig-hex" ? "copy-btn is-copied" : "copy-btn",
-              ),
-              disabled: isEmpty,
-              "aria-label": "Copy signature hex",
-              onclick: () => {
-                void handleCopy("sig-hex", "signature hex", hex);
-              },
-            },
-            Text(computed(() => (copiedKey.get() === "sig-hex" ? "Copied" : "Copy hex"))),
-          ),
-        ),
+        html.div({ className: "button-group" }, copyRaw.node, copyHex.node),
       ),
       html.p(
         { className: "jwt-panel-meta" },
@@ -420,36 +339,101 @@ export function JwtInspector(): HTMLElement {
         ),
       ),
     );
+    return {
+      node,
+      render() {
+        copyRaw.render();
+        copyHex.render();
+      },
+    };
   }
 
-  function renderResults(jwt: DecodedJwt): HTMLElement {
-    return html.div(
-      { className: "results-stack" },
-      renderStatusBar(jwt),
-      renderSegmentsBreakdown(jwt),
-      renderClaimsPanel(jwt),
-      renderJsonPanels(jwt),
-      renderSignaturePanel(jwt),
-    );
+  function Results(jwt: DecodedJwt): View {
+    const jsonPanels = JsonPanels(jwt);
+    const signaturePanel = SignaturePanel(jwt);
+    return {
+      node: html.div(
+        { className: "results-stack" },
+        renderStatusBar(jwt),
+        renderSegmentsBreakdown(jwt),
+        renderClaimsPanel(jwt),
+        jsonPanels.node,
+        signaturePanel.node,
+      ),
+      render() {
+        jsonPanels.render();
+        signaturePanel.render();
+      },
+    };
   }
 
+  const textarea = html.textarea({
+    id: "jwt-input",
+    rows: 4,
+    spellcheck: false,
+    autocomplete: "off",
+    placeholder: "Paste a JWT (header.payload.signature) or Bearer <token>…",
+    "aria-describedby": "jwt-error",
+    oninput: () => setInput(textarea.value),
+  });
+  const clearButton = html.button(
+    { type: "button", className: "tool-btn", onclick: () => setInput("") },
+    "Clear",
+  );
+  const inputHeader = html.div(
+    { className: "panel-header" },
+    html.label(
+      { htmlFor: "jwt-input", id: "jwt-input-heading", className: "panel-title" },
+      "JWT token",
+    ),
+    html.div(
+      { className: "button-group" },
+      html.button(
+        { type: "button", className: "tool-btn", onclick: () => setInput(createSampleJwt()) },
+        "Load sample",
+      ),
+      clearButton,
+    ),
+  );
+  const inputPanel = html.section({
+    className: "panel jwt-input-panel",
+    "aria-labelledby": "jwt-input-heading",
+  });
   const resultsHost = html.div({ className: "jwt-results-host" });
-  let mountedResults: Node | Node[] | null = null;
+  const liveStatus = html.div({ className: "sr-only", role: "status", "aria-live": "polite" });
+  const stack = html.div({ className: "results-stack" });
+  let errorNote: HTMLElement | null = null;
+  let copyErrorNote: HTMLElement | null = null;
 
-  function syncResults(): void {
-    const result = decoded.get();
-    if (mountedResults) {
-      dom.unmount(mountedResults);
-      mountedResults = null;
-    }
-    if (!result.ok) return;
-    mountedResults = dom.mount(resultsHost, renderResults(result.value));
+  function render(): void {
+    const error = decoded.ok || decoded.error.kind === "empty" ? "" : decoded.error.message;
+    setValue(textarea, rawInput);
+    textarea.className = error ? "jwt-textarea is-invalid" : "jwt-textarea";
+    textarea.setAttribute("aria-invalid", String(error !== ""));
+    clearButton.disabled = rawInput === "";
+
+    errorNote = error
+      ? (errorNote ?? html.p({ id: "jwt-error", className: "jwt-error-banner", role: "alert" }))
+      : null;
+    if (errorNote) setText(errorNote, error);
+    replace(inputPanel, inputHeader, textarea, errorNote);
+
+    // Each decode makes a new object, so an edit rebuilds the results.
+    list(resultsHost, decoded.ok ? [decoded.value] : [], {
+      key: (jwt) => jwt,
+      create: Results,
+      update: (view) => view.render(),
+    });
+
+    copyErrorNote = copier.error
+      ? (copyErrorNote ?? html.p({ className: "copy-error-note", role: "alert" }))
+      : null;
+    if (copyErrorNote) setText(copyErrorNote, copier.error);
+    setText(liveStatus, copier.announcement);
+    replace(stack, inputPanel, copyErrorNote, resultsHost, liveStatus);
   }
 
-  syncResults();
-  decoded.subscribe(syncResults);
-
-  return html.div(
+  const node = html.div(
     { className: "tool-view" },
     html.div(
       { className: "tool-header" },
@@ -459,53 +443,10 @@ export function JwtInspector(): HTMLElement {
         "Decoded locally in your browser. Nothing is transmitted or stored.",
       ),
     ),
-    html.div(
-      { className: "results-stack" },
-      html.section(
-        { className: "panel jwt-input-panel", "aria-labelledby": "jwt-input-heading" },
-        html.div(
-          { className: "panel-header" },
-          html.label(
-            { htmlFor: "jwt-input", id: "jwt-input-heading", className: "panel-title" },
-            "JWT token",
-          ),
-          html.div(
-            { className: "button-group" },
-            html.button(
-              {
-                type: "button",
-                className: "tool-btn",
-                onclick: () => replaceInput(createSampleJwt()),
-              },
-              "Load sample",
-            ),
-            html.button(
-              {
-                type: "button",
-                className: "tool-btn",
-                disabled: isEmptyInput,
-                onclick: () => replaceInput(""),
-              },
-              "Clear",
-            ),
-          ),
-        ),
-        textarea,
-        When(hasError, () =>
-          html.p(
-            { id: "jwt-error", className: "jwt-error-banner", role: "alert" },
-            Text(errorMessage),
-          ),
-        ),
-      ),
-      When(hasCopyError, () =>
-        html.p({ className: "copy-error-note", role: "alert" }, Text(copyError)),
-      ),
-      resultsHost,
-      html.div(
-        { className: "sr-only", role: "status", "aria-live": "polite" },
-        Text(copyAnnouncement),
-      ),
-    ),
+    stack,
   );
+  onCleanup(node, copier.clear);
+
+  render();
+  return { node, render };
 }

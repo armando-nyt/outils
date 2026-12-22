@@ -6,7 +6,7 @@ Enduring conventions for contributors and coding agents working in `outils`.
 
 - Keep utility domain logic (`src/cidr/`, future utility modules) completely independent of Chico, the DOM, and browser APIs.
 - Prefer deep modules with small, stable public facades over thin technical layers or speculative abstractions.
-- Use Chico (`src/ui/`) for presentation and reactive state, not domain calculations.
+- Use Chico (`src/ui/`) for presentation, not domain calculations.
 
 ## Dependencies & Platform
 

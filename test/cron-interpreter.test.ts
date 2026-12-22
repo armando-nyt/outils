@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { dom } from "chico";
+import { replace } from "chico";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { CronInterpreter } from "../src/ui/cron-interpreter.js";
 
@@ -10,7 +10,6 @@ function setInputValue(input: HTMLInputElement, value: string): void {
 
 describe("CronInterpreter UI", () => {
   let container: HTMLDivElement;
-  let mounted: Node | Node[] | null = null;
 
   beforeEach(() => {
     container = document.createElement("div");
@@ -18,16 +17,13 @@ describe("CronInterpreter UI", () => {
   });
 
   afterEach(() => {
-    if (mounted) {
-      dom.unmount(mounted);
-      mounted = null;
-    }
+    replace(container);
     container.remove();
     vi.restoreAllMocks();
   });
 
   test("renders default 0 9 * * 1-5 schedule, 5-field breakdown, and 10 upcoming runs", () => {
-    mounted = dom.mount(container, CronInterpreter());
+    replace(container, CronInterpreter().node);
 
     const input = container.querySelector<HTMLInputElement>("#cron-expression-input");
     expect(input?.value).toBe("0 9 * * 1-5");
@@ -49,7 +45,7 @@ describe("CronInterpreter UI", () => {
   });
 
   test("preset buttons update input, active state, description, and nickname expansion", () => {
-    mounted = dom.mount(container, CronInterpreter());
+    replace(container, CronInterpreter().node);
 
     const weeklyBtn = Array.from(container.querySelectorAll<HTMLButtonElement>(".preset-btn")).find(
       (btn) => btn.textContent === "@weekly",
@@ -68,7 +64,7 @@ describe("CronInterpreter UI", () => {
   });
 
   test("shows POSIX DOM+DOW OR semantics note when both day fields are restricted", () => {
-    mounted = dom.mount(container, CronInterpreter());
+    replace(container, CronInterpreter().node);
 
     const input = container.querySelector<HTMLInputElement>("#cron-expression-input");
     if (!input) throw new Error("Missing cron input");
@@ -84,7 +80,7 @@ describe("CronInterpreter UI", () => {
   });
 
   test("handles invalid expressions with alert error and recovers cleanly when fixed", () => {
-    mounted = dom.mount(container, CronInterpreter());
+    replace(container, CronInterpreter().node);
 
     const input = container.querySelector<HTMLInputElement>("#cron-expression-input");
     if (!input) throw new Error("Missing cron input");
@@ -106,7 +102,7 @@ describe("CronInterpreter UI", () => {
   });
 
   test("shows empty state and disables Copy runs for impossible schedules (Feb 30)", () => {
-    mounted = dom.mount(container, CronInterpreter());
+    replace(container, CronInterpreter().node);
 
     const input = container.querySelector<HTMLInputElement>("#cron-expression-input");
     if (!input) throw new Error("Missing cron input");
@@ -124,7 +120,7 @@ describe("CronInterpreter UI", () => {
   });
 
   test("switches upcoming runs between Local and UTC timezones", () => {
-    mounted = dom.mount(container, CronInterpreter());
+    replace(container, CronInterpreter().node);
 
     const buttons = Array.from(
       container.querySelectorAll<HTMLButtonElement>(".cron-tz-toggle button"),
@@ -152,7 +148,7 @@ describe("CronInterpreter UI", () => {
       configurable: true,
     });
 
-    mounted = dom.mount(container, CronInterpreter());
+    replace(container, CronInterpreter().node);
 
     const copyBtn = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Copy schedule description"]',

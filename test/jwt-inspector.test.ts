@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { dom } from "chico";
+import { replace } from "chico";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { encodeBytesToBase64Url, encodeUtf8ToBase64Url } from "../src/jwt/index.js";
 import { JwtInspector } from "../src/ui/jwt-inspector.js";
@@ -19,7 +19,6 @@ function findButtonByText(root: ParentNode, label: string): HTMLButtonElement {
 
 describe("JwtInspector UI", () => {
   let container: HTMLDivElement;
-  let mounted: Node | Node[] | null = null;
 
   beforeEach(() => {
     container = document.createElement("div");
@@ -27,16 +26,13 @@ describe("JwtInspector UI", () => {
   });
 
   afterEach(() => {
-    if (mounted) {
-      dom.unmount(mounted);
-      mounted = null;
-    }
+    replace(container);
     container.remove();
     vi.restoreAllMocks();
   });
 
   test("starts empty without error banner, loads sample on click, and clears cleanly", () => {
-    mounted = dom.mount(container, JwtInspector());
+    replace(container, JwtInspector().node);
 
     const textarea = container.querySelector<HTMLTextAreaElement>("#jwt-input");
     if (!textarea) throw new Error("Missing JWT textarea");
@@ -91,7 +87,7 @@ describe("JwtInspector UI", () => {
   });
 
   test("strips Bearer prefix, flags alg: none and empty signature, and shows time statuses", () => {
-    mounted = dom.mount(container, JwtInspector());
+    replace(container, JwtInspector().node);
 
     const textarea = container.querySelector<HTMLTextAreaElement>("#jwt-input");
     if (!textarea) throw new Error("Missing JWT textarea");
@@ -119,7 +115,7 @@ describe("JwtInspector UI", () => {
   });
 
   test("shows accessible alert for 5-part JWE and malformed tokens, and recovers cleanly", () => {
-    mounted = dom.mount(container, JwtInspector());
+    replace(container, JwtInspector().node);
 
     const textarea = container.querySelector<HTMLTextAreaElement>("#jwt-input");
     if (!textarea) throw new Error("Missing JWT textarea");
@@ -151,7 +147,7 @@ describe("JwtInspector UI", () => {
       value: { writeText },
     });
 
-    mounted = dom.mount(container, JwtInspector());
+    replace(container, JwtInspector().node);
     const textarea = container.querySelector<HTMLTextAreaElement>("#jwt-input");
     if (!textarea) throw new Error("Missing JWT textarea");
 

@@ -1,7 +1,7 @@
 import "./styles/main.css";
 import "./styles/cron.css";
 import "./styles/jwt.css";
-import { dom } from "chico";
+import { replace } from "chico";
 import { App } from "./ui/app.js";
 import { createRouter } from "./ui/router.js";
 
@@ -11,4 +11,4 @@ if (!root) {
 }
 
 const router = createRouter();
-dom.mount(root, App(router));
+replace(root, App(router).node);
