@@ -1,5 +1,6 @@
-# Stage 1: Build static frontend assets
-FROM node:22-alpine AS builder
+# Stage 1: Build static frontend assets. The output is the same for every
+# platform, so build it natively: Node can hang under QEMU emulation.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS builder
 
 # git is required only at build time to resolve the pinned chico git tag dependency
 RUN apk add --no-cache git
