@@ -200,7 +200,8 @@ textarea {
   border: 0;
   border-bottom: 2px solid currentColor;
   border-radius: 0;
-  outline: 0;
+  /* Unseen here, but high-contrast mode draws it in place of the focus colours. */
+  outline: 2px solid transparent;
   background: none;
   font-family: var(--font-mono);
   font-size: var(--hero-size);
@@ -297,6 +298,7 @@ textarea {
 }
 
 .result-row .copy-btn {
+  flex: none;
   border-color: transparent;
   color: var(--text-muted);
 }
@@ -545,13 +547,14 @@ textarea {
 
 .json-textarea,
 .jwt-textarea {
+  --edge: var(--line);
   display: block;
   width: 100%;
   padding: 0 0 0.6rem;
   border: 0;
-  border-bottom: 2px solid var(--line);
+  border-bottom: 2px solid var(--edge);
   border-radius: 0;
-  outline: 0;
+  outline: 2px solid transparent;
   background: none;
   font-size: 0.95rem;
   line-height: 1.55;
@@ -561,12 +564,13 @@ textarea {
 
 .json-textarea:focus,
 .jwt-textarea:focus {
-  border-color: var(--accent);
+  --edge: var(--accent);
+  box-shadow: 0 2px var(--edge);
 }
 
 .json-textarea.is-invalid,
 .jwt-textarea.is-invalid {
-  border-color: var(--danger);
+  --edge: var(--danger);
 }
 
 .json-textarea::placeholder,
@@ -691,7 +695,7 @@ textarea {
 .json-collapsed-summary {
   padding: 0 0.35rem;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-small);
   background: var(--raised);
   color: var(--text-muted);
   font-size: 0.88em;
@@ -716,7 +720,7 @@ textarea {
 .json-mini-btn {
   padding: 0 0.45rem;
   border: 1px solid var(--line-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-small);
   background: var(--bg);
   font-family: var(--font-sans);
   font-size: 0.78rem;

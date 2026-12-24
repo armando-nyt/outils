@@ -105,6 +105,16 @@ describe("CronInterpreter UI", () => {
       expect(field("hour").value).toBe("*");
     });
 
+    test("a field left empty looks like any value even while another field is wrong", () => {
+      setInputValue(field("hour"), "99");
+      field("minute").focus();
+      setInputValue(field("minute"), "");
+      field("minute").blur();
+      expect(field("minute").value).toBe("*");
+      expect(field("minute").closest(".cron-field-card")?.classList).toContain("is-wildcard");
+      expect(field("hour").value).toBe("99");
+    });
+
     test("a space moves to the next field", () => {
       field("minute").focus();
       setInputValue(field("minute"), "30 ");

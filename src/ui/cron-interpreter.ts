@@ -141,8 +141,8 @@ export function CronInterpreter(): View {
       onblur: () => {
         if (draft?.index !== index) return;
         draft = null;
-        setValue(input, fieldTexts()[index] ?? "");
-        fitToText(input);
+        // Only this field: focus also leaves while the whole tool is being removed.
+        renderField();
       },
       oninput: () => {
         // A space ends the field, as it does in a crontab. On its own it skips the field.
@@ -169,22 +169,20 @@ export function CronInterpreter(): View {
       html.span({ className: "cron-field-range" }, rangeLabel),
     );
 
-    return {
-      node,
-      input,
-      render() {
-        const field = validCron()?.fieldList[index];
-        const isInvalid = !parsed.ok && parsed.field === name;
-        const text = fieldTexts()[index] ?? "";
-        setValue(input, text);
-        fitToText(input);
-        input.className = isInvalid ? "hero-input is-invalid" : "hero-input";
-        input.setAttribute("aria-invalid", String(isInvalid));
-        const isWildcard = field ? field.isWildcard : text === "*";
-        node.className = `cron-field-card hero-part ${isWildcard ? "is-wildcard" : "is-restricted"}`;
-        setText(meaning, field?.description ?? "");
-      },
-    };
+    function renderField(): void {
+      const field = validCron()?.fieldList[index];
+      const isInvalid = !parsed.ok && parsed.field === name;
+      const text = fieldTexts()[index] ?? "";
+      setValue(input, text);
+      fitToText(input);
+      input.className = isInvalid ? "hero-input is-invalid" : "hero-input";
+      input.setAttribute("aria-invalid", String(isInvalid));
+      const isWildcard = field ? field.isWildcard : text === "*";
+      node.className = `cron-field-card hero-part ${isWildcard ? "is-wildcard" : "is-restricted"}`;
+      setText(meaning, field?.description ?? "");
+    }
+
+    return { node, input, render: renderField };
   }
 
   function SummaryPanel(): View {
