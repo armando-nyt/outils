@@ -9,6 +9,7 @@ import {
   type JwtWarning,
 } from "../jwt/index.js";
 import { createCopier } from "./copy.js";
+import { HighlightedJson } from "./highlighted-json.js";
 import { setText, setValue, type View } from "./view.js";
 
 const SAMPLE_SIGNATURE_BYTES = new Uint8Array([
@@ -51,6 +52,12 @@ function timeStatusBadgeMeta(status: JwtTimeStatus): { label: string; className:
     case "no-time-claims":
       return { label: "No expiry", className: "jwt-badge is-neutral" };
   }
+}
+
+function describeLifetime({ timeStatus, exp, nbf }: DecodedJwt["claims"]): string {
+  if (timeStatus === "expired" && exp) return `Expired ${exp.relative}`;
+  if (timeStatus === "not-yet-valid" && nbf) return `Not valid yet, starts ${nbf.relative}`;
+  return exp ? `Expires ${exp.relative}` : "No expiry set";
 }
 
 function warningBadgeLabel(warning: JwtWarning): string | null {
@@ -108,6 +115,13 @@ export function JwtInspector(): View {
 
     return html.div(
       { className: "jwt-status-stack" },
+      html.p(
+        {
+          className: jwt.claims.timeStatus === "expired" ? "headline is-danger" : "headline",
+          "data-lifetime": "",
+        },
+        describeLifetime(jwt.claims),
+      ),
       html.div(
         { className: "jwt-status-bar", role: "region", "aria-label": "Token status" },
         html.span({ className: algBadgeClass, "data-badge": "alg" }, algBadgeText),
@@ -264,7 +278,7 @@ export function JwtInspector(): View {
         renderHeaderMetadataLine(jwt),
         html.pre(
           { className: "jwt-code-block", "data-panel": "header-json" },
-          html.code(jwt.header.formattedJson),
+          HighlightedJson(jwt.header.formattedJson),
         ),
       ),
       html.section(
@@ -276,7 +290,7 @@ export function JwtInspector(): View {
         ),
         html.pre(
           { className: "jwt-code-block", "data-panel": "payload-json" },
-          html.code(jwt.payload.formattedJson),
+          HighlightedJson(jwt.payload.formattedJson),
         ),
       ),
     );
@@ -355,9 +369,9 @@ export function JwtInspector(): View {
       node: html.div(
         { className: "results-stack" },
         renderStatusBar(jwt),
-        renderSegmentsBreakdown(jwt),
-        renderClaimsPanel(jwt),
         jsonPanels.node,
+        renderClaimsPanel(jwt),
+        renderSegmentsBreakdown(jwt),
         signaturePanel.node,
       ),
       render() {
@@ -369,6 +383,7 @@ export function JwtInspector(): View {
 
   const textarea = html.textarea({
     id: "jwt-input",
+    "data-main-field": "",
     rows: 4,
     spellcheck: false,
     autocomplete: "off",
@@ -396,12 +411,12 @@ export function JwtInspector(): View {
     ),
   );
   const inputPanel = html.section({
-    className: "panel jwt-input-panel",
+    className: "hero jwt-input-panel",
     "aria-labelledby": "jwt-input-heading",
   });
   const resultsHost = html.div({ className: "jwt-results-host" });
   const liveStatus = html.div({ className: "sr-only", role: "status", "aria-live": "polite" });
-  const stack = html.div({ className: "results-stack" });
+  const stack = html.div({ className: "tool-main" });
   let errorNote: HTMLElement | null = null;
   let copyErrorNote: HTMLElement | null = null;
 
@@ -435,14 +450,7 @@ export function JwtInspector(): View {
 
   const node = html.div(
     { className: "tool-view" },
-    html.div(
-      { className: "tool-header" },
-      html.h1({ className: "page-title" }, "JWT Inspector"),
-      html.p(
-        { className: "page-subtitle" },
-        "Decoded locally in your browser. Nothing is transmitted or stored.",
-      ),
-    ),
+    html.h1({ className: "sr-only" }, "JWT Inspector"),
     stack,
   );
   onCleanup(node, copier.clear);

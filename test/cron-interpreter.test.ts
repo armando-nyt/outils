@@ -34,8 +34,7 @@ describe("CronInterpreter UI", () => {
     const fieldCards = container.querySelectorAll(".cron-field-card");
     expect(fieldCards).toHaveLength(5);
 
-    const dowToken = container.querySelector('[data-cron-field="dayOfWeek"] .cron-field-token');
-    expect(dowToken?.textContent).toBe("1-5");
+    expect(container.querySelector<HTMLInputElement>("#cron-field-dayOfWeek")?.value).toBe("1-5");
 
     const runItems = container.querySelectorAll(".cron-run-item");
     expect(runItems).toHaveLength(10);
@@ -61,6 +60,102 @@ describe("CronInterpreter UI", () => {
       "At 00:00, on Sunday",
     );
     expect(container.querySelector(".cron-expanded-note")?.textContent).toContain("0 0 * * 0");
+  });
+
+  describe("field editor", () => {
+    const NAMES = ["minute", "hour", "dayOfMonth", "month", "dayOfWeek"];
+
+    function field(name: string): HTMLInputElement {
+      const input = container.querySelector<HTMLInputElement>(`#cron-field-${name}`);
+      if (!input) throw new Error(`Missing field ${name}`);
+      return input;
+    }
+    const values = () => NAMES.map((name) => field(name).value);
+    const expression = () =>
+      container.querySelector<HTMLInputElement>("#cron-expression-input")?.value;
+    const description = () => container.querySelector(".cron-description-text")?.textContent;
+
+    function paste(input: HTMLInputElement, text: string): Event {
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: { getData: () => text } });
+      input.dispatchEvent(event);
+      return event;
+    }
+
+    beforeEach(() => replace(container, CronInterpreter().node));
+
+    test("editing a field rewrites the expression, and the other way round", () => {
+      setInputValue(field("hour"), "18");
+      expect(expression()).toBe("0 18 * * 1-5");
+      expect(description()).toBe("At 18:00, Monday through Friday");
+
+      setInputValue(
+        container.querySelector("#cron-expression-input") as HTMLInputElement,
+        "*/5 2 1 * *",
+      );
+      expect(values()).toEqual(["*/5", "2", "1", "*", "*"]);
+    });
+
+    test("an emptied field means any value, and shows it once focus leaves", () => {
+      field("hour").focus();
+      setInputValue(field("hour"), "");
+      expect(field("hour").value).toBe("");
+      expect(expression()).toBe("0 * * * 1-5");
+      field("hour").blur();
+      expect(field("hour").value).toBe("*");
+    });
+
+    test("a field left empty looks like any value even while another field is wrong", () => {
+      setInputValue(field("hour"), "99");
+      field("minute").focus();
+      setInputValue(field("minute"), "");
+      field("minute").blur();
+      expect(field("minute").value).toBe("*");
+      expect(field("minute").closest(".cron-field-card")?.classList).toContain("is-wildcard");
+      expect(field("hour").value).toBe("99");
+    });
+
+    test("a space moves to the next field", () => {
+      field("minute").focus();
+      setInputValue(field("minute"), "30 ");
+      expect(document.activeElement).toBe(field("hour"));
+      expect(expression()).toBe("30 9 * * 1-5");
+
+      setInputValue(field("hour"), " ");
+      expect(document.activeElement).toBe(field("dayOfMonth"));
+      expect(expression()).toBe("30 9 * * 1-5");
+      expect(field("hour").value).toBe("9");
+    });
+
+    test("pasting a whole expression or nickname into a field fills them all", () => {
+      expect(paste(field("minute"), " 15 2 * * 0\n").defaultPrevented).toBe(true);
+      expect(values()).toEqual(["15", "2", "*", "*", "0"]);
+      paste(field("hour"), "@monthly");
+      expect(expression()).toBe("@monthly");
+      expect(values()).toEqual(["0", "0", "1", "*", "*"]);
+      expect(paste(field("hour"), "7").defaultPrevented).toBe(false);
+    });
+
+    test("editing a field of a nickname spells the nickname out", () => {
+      paste(field("minute"), "@daily");
+      setInputValue(field("hour"), "6");
+      expect(expression()).toBe("0 6 * * *");
+    });
+
+    test("only the field that is wrong is marked, and it keeps what was typed", () => {
+      setInputValue(field("minute"), "99");
+      expect(values()).toEqual(["99", "9", "*", "*", "1-5"]);
+      expect(NAMES.map((name) => field(name).getAttribute("aria-invalid"))).toEqual([
+        "true",
+        "false",
+        "false",
+        "false",
+        "false",
+      ]);
+      expect(container.querySelector("#cron-error")?.textContent).toContain("out of range");
+      setInputValue(field("minute"), "9");
+      expect(description()).toBe("At 09:09, Monday through Friday");
+    });
   });
 
   test("shows POSIX DOM+DOW OR semantics note when both day fields are restricted", () => {

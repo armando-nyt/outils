@@ -4,9 +4,11 @@ A lightweight, privacy-first collection of self-hosted developer utilities.
 
 ## Utilities
 
+The home page (`/`) lists every tool, each shown by a labelled example of what it reads.
+
 - **IPv4 CIDR Calculator** (`/cidr`): Live IPv4 subnet calculations for `/0`–`/32` (including `/31` point-to-point and `/32` host route semantics), input validation, one-click copying, and a 32-bit network/host bit breakdown.
 - **JSON Inspector** (`/json`): Format, validate, minify, and interactively explore JSON with per-field collapse/expand, depth controls, value masking, JSONPath/value copying, and a clean screenshot view.
-- **Cron Interpreter** (`/cron`): Parse 5-field POSIX/Vixie cron expressions and `@`-nicknames into plain-English descriptions, field-by-field breakdowns, POSIX day-of-month/day-of-week notices, and the next 10 scheduled runs in Local or UTC time.
+- **Cron Interpreter** (`/cron`): Write a schedule field by field, or parse 5-field POSIX/Vixie cron expressions and `@`-nicknames, with plain-English descriptions of the whole and of each field, POSIX day-of-month/day-of-week notices, and the next 10 scheduled runs in Local or UTC time.
 - **JWT Inspector** (`/jwt`): Decode compact JWTs locally in the browser with RFC 4648 Base64URL/UTF-8 decoding, 64-bit integer precision preservation, RFC 7519 standard claims and expiry status, signature metadata, and `alg: none` / empty-signature / JWE notices.
 
 ## Privacy

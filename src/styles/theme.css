@@ -1,0 +1,56 @@
+/*
+ * Everything that sets the look: colour, type and shape. The other stylesheets
+ * use only these names, so another theme is another set of these values.
+ */
+:root {
+  color-scheme: light dark;
+
+  --bg: #ffffff;
+  --raised: #f3f4f6;
+  --text: #111318;
+  --text-muted: #5b606b;
+  --line: #d9dce2;
+  --line-strong: #8d939f;
+
+  /* The parts of a value: a JWT's segments, a cron line's fields, JSON's tokens. */
+  --part-a: #c0265a;
+  --part-b: #5a3fd6;
+  --part-c: #a35a00;
+  --part-d: #0a7350;
+
+  --accent: #1f5fd0;
+  --on-accent: #ffffff;
+  --danger: #c22d2d;
+  --warning: #8a5300;
+  --success: #0a7350;
+
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --hero-size: clamp(2.2rem, 7vw, 5.75rem);
+  --hero-weight: 600;
+  --hero-tracking: -0.05em;
+  --radius: 6px;
+  --radius-small: 4px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101114;
+    --raised: #1b1d22;
+    --text: #f2f3f5;
+    --text-muted: #9ba1ad;
+    --line: #30333b;
+    --line-strong: #6d7480;
+
+    --part-a: #ff7ea6;
+    --part-b: #ab9bff;
+    --part-c: #f3b15c;
+    --part-d: #66cfa6;
+
+    --accent: #78a9ff;
+    --on-accent: #06122b;
+    --danger: #ff8578;
+    --warning: #f3b15c;
+    --success: #66cfa6;
+  }
+}

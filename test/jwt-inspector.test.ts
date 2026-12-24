@@ -54,6 +54,9 @@ describe("JwtInspector UI", () => {
       "Signature not verified",
     );
 
+    const lifetime = () => container.querySelector("[data-lifetime]")?.textContent;
+    expect(lifetime()).toMatch(/^Expires in \d+ minutes$/);
+
     // 3 color-coded segments
     expect(container.querySelector('[data-segment="header"]')?.textContent?.length).toBeGreaterThan(
       0,
@@ -98,6 +101,9 @@ describe("JwtInspector UI", () => {
 
     expect(container.querySelector('[data-badge="alg"]')?.textContent).toBe("alg: none");
     expect(container.querySelector('[data-badge="time"]')?.textContent).toBe("Expired");
+    expect(container.querySelector("[data-lifetime]")?.textContent).toMatch(
+      /^Expired \d+ years ago$/,
+    );
     expect(container.querySelector('[data-warning="alg-none"]')).not.toBeNull();
     expect(container.querySelector('[data-warning="empty-signature"]')).not.toBeNull();
     expect(container.querySelector('[data-warning="bearer-stripped"]')).not.toBeNull();
@@ -111,6 +117,9 @@ describe("JwtInspector UI", () => {
     setTextareaValue(textarea, nbfToken);
 
     expect(container.querySelector('[data-badge="time"]')?.textContent).toBe("Not yet valid");
+    expect(container.querySelector("[data-lifetime]")?.textContent).toMatch(
+      /^Not valid yet, starts in/,
+    );
     expect(container.querySelectorAll(".jwt-warning-banner")).toHaveLength(0);
   });
 
@@ -138,6 +147,7 @@ describe("JwtInspector UI", () => {
     expect(textarea.getAttribute("aria-invalid")).toBe("false");
     expect(container.querySelector("#jwt-error")).toBeNull();
     expect(container.querySelector('[data-badge="time"]')?.textContent).toBe("No expiry");
+    expect(container.querySelector("[data-lifetime]")?.textContent).toBe("No expiry set");
   });
 
   test("copies formatted Header JSON, Payload JSON, and Signature hex to clipboard", async () => {

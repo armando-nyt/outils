@@ -272,6 +272,7 @@ export function JsonInspector(): View {
   function InputPanel(): View {
     const textarea = html.textarea({
       id: "json-input",
+      "data-main-field": "",
       rows: 10,
       spellcheck: false,
       autocomplete: "off",
@@ -288,7 +289,7 @@ export function JsonInspector(): View {
 
     return {
       node: html.section(
-        { className: "panel json-input-panel", "aria-labelledby": "json-input-heading" },
+        { className: "hero json-input-panel", "aria-labelledby": "json-input-heading" },
         html.div(
           { className: "panel-header" },
           html.label(
@@ -408,15 +409,8 @@ export function JsonInspector(): View {
     };
   }
 
-  const header = html.div(
-    { className: "tool-header" },
-    html.h1({ className: "page-title" }, "JSON Inspector"),
-    html.p(
-      { className: "page-subtitle" },
-      "Format, validate, collapse fields, and mask sensitive values locally in your browser.",
-    ),
-  );
-  const stack = html.div({ className: "results-stack" });
+  const header = html.h1({ className: "sr-only" }, "JSON Inspector");
+  const stack = html.div({ className: "tool-main" });
   const liveStatus = html.div({ className: "sr-only", role: "status", "aria-live": "polite" });
   const node = html.div(header, stack);
   onCleanup(node, clearStatus);
@@ -429,7 +423,6 @@ export function JsonInspector(): View {
 
   function render(): void {
     node.className = cleanView ? "tool-view is-clean-view" : "tool-view";
-    header.hidden = cleanView;
 
     inputPanel = cleanView ? null : (inputPanel ?? InputPanel());
     inputPanel?.render();

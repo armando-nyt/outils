@@ -1,81 +1,88 @@
 export type ToolId = "cidr" | "json" | "cron" | "jwt";
 
+/** What the app is showing: a tool, or the home page that lists them. */
+export type Page = "home" | ToolId;
+
 export type ToolDefinition = {
   id: ToolId;
   path: string;
   label: string;
+  summary: string;
   title: string;
 };
 
-const DEFAULT_TOOL: ToolDefinition = {
-  id: "cidr",
-  path: "/cidr",
-  label: "IPv4 CIDR",
-  title: "outils — IPv4 CIDR Calculator",
-};
-
 export const TOOLS: readonly ToolDefinition[] = [
-  DEFAULT_TOOL,
   {
-    id: "json",
-    path: "/json",
-    label: "JSON Inspector",
-    title: "outils — JSON Inspector",
+    id: "jwt",
+    path: "/jwt",
+    label: "JWT",
+    summary: "Decode a token, check its expiry",
+    title: "outils — JWT Inspector",
   },
   {
     id: "cron",
     path: "/cron",
-    label: "Cron Interpreter",
+    label: "Cron",
+    summary: "Read or write a schedule",
     title: "outils — Cron Interpreter",
   },
   {
-    id: "jwt",
-    path: "/jwt",
-    label: "JWT Inspector",
-    title: "outils — JWT Inspector",
+    id: "json",
+    path: "/json",
+    label: "JSON",
+    summary: "Format, fold and mask values",
+    title: "outils — JSON Inspector",
+  },
+  {
+    id: "cidr",
+    path: "/cidr",
+    label: "CIDR",
+    summary: "Size an IPv4 subnet",
+    title: "outils — IPv4 CIDR Calculator",
   },
 ];
 
-export function resolveToolFromPath(pathname: string): ToolId {
+const HOME = { path: "/", title: "outils" };
+
+export function resolvePageFromPath(pathname: string): Page {
   const normalized = pathname.replace(/\/+$/, "") || "/";
-  const match = TOOLS.find((tool) => tool.path === normalized);
-  return match ? match.id : DEFAULT_TOOL.id;
+  return TOOLS.find((tool) => tool.path === normalized)?.id ?? "home";
 }
 
-function getToolDefinition(id: ToolId): ToolDefinition {
-  return TOOLS.find((tool) => tool.id === id) ?? DEFAULT_TOOL;
+function getLocation(page: Page): { path: string; title: string } {
+  return TOOLS.find((tool) => tool.id === page) ?? HOME;
 }
 
 export type AppRouter = {
-  readonly activeTool: ToolId;
-  navigate(toolId: ToolId): void;
-  /** Calls `listener` after the active tool changes. Returns a function that stops it. */
+  readonly page: Page;
+  navigate(page: Page): void;
+  /** Calls `listener` after each navigation, even to the page already showing. Returns a function that stops it. */
   onChange(listener: () => void): () => void;
   destroy(): void;
 };
 
 export function createRouter(): AppRouter {
-  let activeTool = resolveToolFromPath(window.location.pathname);
+  let page = resolvePageFromPath(window.location.pathname);
   const listeners = new Set<() => void>();
-  document.title = getToolDefinition(activeTool).title;
+  document.title = getLocation(page).title;
 
-  function setActiveTool(toolId: ToolId): void {
-    activeTool = toolId;
-    document.title = getToolDefinition(toolId).title;
+  function setPage(next: Page): void {
+    page = next;
+    document.title = getLocation(page).title;
     for (const listener of listeners) listener();
   }
 
-  const handlePopState = () => setActiveTool(resolveToolFromPath(window.location.pathname));
+  const handlePopState = () => setPage(resolvePageFromPath(window.location.pathname));
   window.addEventListener("popstate", handlePopState);
 
   return {
-    get activeTool() {
-      return activeTool;
+    get page() {
+      return page;
     },
-    navigate(toolId) {
-      const { path } = getToolDefinition(toolId);
+    navigate(next) {
+      const { path } = getLocation(next);
       if (window.location.pathname !== path) window.history.pushState(null, "", path);
-      setActiveTool(toolId);
+      setPage(next);
     },
     onChange(listener) {
       listeners.add(listener);

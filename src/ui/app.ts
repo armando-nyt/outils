@@ -2,10 +2,11 @@ import { html, list, onCleanup } from "chico";
 import { formatBuildLabel } from "../build-info.js";
 import { CidrCalculator } from "./cidr-calculator.js";
 import { CronInterpreter } from "./cron-interpreter.js";
+import { Home } from "./home.js";
 import { JsonInspector } from "./json-inspector.js";
 import { JwtInspector } from "./jwt-inspector.js";
-import { type AppRouter, TOOLS, type ToolId } from "./router.js";
-import type { View } from "./view.js";
+import { type AppRouter, type Page, TOOLS, type ToolId } from "./router.js";
+import { focusMainField, type View } from "./view.js";
 
 const TOOL_VIEWS: Record<ToolId, () => View> = {
   cidr: CidrCalculator,
@@ -15,13 +16,13 @@ const TOOL_VIEWS: Record<ToolId, () => View> = {
 };
 
 export function App(router: AppRouter): View {
-  function onNavClick(toolId: ToolId): (event: MouseEvent) => void {
+  function onNavClick(page: Page): (event: MouseEvent) => void {
     return (event) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
         return;
       }
       event.preventDefault();
-      router.navigate(toolId);
+      router.navigate(page);
     };
   }
 
@@ -34,20 +35,15 @@ export function App(router: AppRouter): View {
     { className: "page-shell" },
     html.header(
       { className: "site-header" },
-      html.div(
-        { className: "site-header-top" },
-        html.div(
-          { className: "brand-row" },
-          html.a(
-            { href: "/cidr", className: "brand-link", onclick: onNavClick("cidr") },
-            html.span({ className: "brand-name" }, "outils"),
-          ),
-          html.span({ className: "brand-badge" }, formatBuildLabel()),
-        ),
-        html.nav(
-          { className: "tool-nav", "aria-label": "Utilities" },
-          links.map((link) => link.node),
-        ),
+      html.a({ href: "/", className: "brand-link", onclick: onNavClick("home") }, "outils"),
+      html.nav(
+        { className: "tool-nav", "aria-label": "Utilities" },
+        links.map((link) => link.node),
+      ),
+      html.p(
+        { className: "site-note" },
+        "Runs locally, nothing is sent",
+        html.span({ className: "build-label" }, formatBuildLabel()),
       ),
     ),
     main,
@@ -55,20 +51,24 @@ export function App(router: AppRouter): View {
 
   function render(): void {
     for (const link of links) {
-      const isActive = link.id === router.activeTool;
+      const isActive = link.id === router.page;
       link.node.className = isActive ? "tool-nav-link is-active" : "tool-nav-link";
       if (isActive) link.node.setAttribute("aria-current", "page");
       else link.node.removeAttribute("aria-current");
     }
-    // One row, keyed by tool: staying on a tool keeps its view, leaving it cleans it up.
-    list(main, [router.activeTool], {
-      key: (toolId) => toolId,
-      create: (toolId) => TOOL_VIEWS[toolId](),
+    // One row, keyed by page: staying on a tool keeps its view, leaving it cleans it up.
+    list(main, [router.page], {
+      key: (page) => page,
+      create: (page) => (page === "home" ? { node: Home(onNavClick) } : TOOL_VIEWS[page]()),
       update: () => {}, // Each tool renders itself; nothing here changes what it shows.
     });
   }
 
-  onCleanup(node, router.onChange(render));
+  const stopListening = router.onChange(() => {
+    render();
+    focusMainField(main);
+  });
+  onCleanup(node, stopListening);
   render();
   return { node, render };
 }
