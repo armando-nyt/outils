@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "../src/ui/app.js";
 import { CidrCalculator } from "../src/ui/cidr-calculator.js";
 import { CronInterpreter } from "../src/ui/cron-interpreter.js";
+import { HighlightedJson } from "../src/ui/highlighted-json.js";
 import { JwtInspector } from "../src/ui/jwt-inspector.js";
 import { createRouter } from "../src/ui/router.js";
 import type { View } from "../src/ui/view.js";
@@ -90,6 +91,10 @@ const tools: Array<{ name: string; create: () => View; actions: Actions }> = [
       "day restriction note": () => type("#cron-expression-input", "0 0 13 * 5"),
       "no upcoming runs": () => type("#cron-expression-input", "0 0 31 2 *"),
       invalid: () => type("#cron-expression-input", "99 * * * *"),
+      "too few fields": () => type("#cron-expression-input", "1 2"),
+      "edit a field": () => type("#cron-field-hour", "18"),
+      "empty a field": () => type("#cron-field-hour", ""),
+      "invalid field": () => type("#cron-field-hour", "x"),
       recover: () => {
         type("#cron-expression-input", "bad");
         click("Daily");
@@ -129,10 +134,7 @@ const tools: Array<{ name: string; create: () => View; actions: Actions }> = [
     name: "App",
     create: () => App(createRouter()),
     actions: Object.fromEntries(
-      ["IPv4 CIDR", "JSON Inspector", "Cron Interpreter", "JWT Inspector"].map((label) => [
-        label,
-        () => click(label),
-      ]),
+      ["outils", "CIDR", "JSON", "Cron", "JWT"].map((label) => [label, () => click(label)]),
     ),
   },
 ];
@@ -176,12 +178,13 @@ describe("unmounting leaks nothing", () => {
     const leaks = checkLeaks();
     const router = createRouter();
     replace(host, App(router).node);
+    router.navigate("cidr");
     await copy();
-    for (const { id } of [{ id: "json" }, { id: "cron" }, { id: "jwt" }, { id: "cidr" }] as const) {
-      router.navigate(id);
-    }
+    for (const page of ["json", "cron", "home", "jwt", "cidr"] as const) router.navigate(page);
     replace(host);
     router.destroy();
+    // Selecting a field's text makes jsdom queue a "select" event on a 0 ms timer.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     leaks.assertClean();
   });
 });
@@ -189,9 +192,10 @@ describe("unmounting leaks nothing", () => {
 test("choosing the current tool again keeps its view and what was typed", () => {
   const router = createRouter();
   replace(host, App(router).node);
+  router.navigate("cidr");
   type("#ipv4-input", "10.9.8.7");
   const field = host.querySelector("#ipv4-input");
-  click("IPv4 CIDR");
+  click("CIDR");
   expect(host.querySelector("#ipv4-input")).toBe(field);
   expect(host.querySelector<HTMLInputElement>("#ipv4-input")?.value).toBe("10.9.8.7");
   router.destroy();
@@ -207,13 +211,50 @@ function countRenders(act: () => void): number {
 }
 
 test("opening a tool renders it once, and choosing it again does not render it", () => {
-  // The CIDR calculator marks two fields on each render; the others mark one.
-  const writesPerRender = { cidr: 2, json: 1, cron: 1, jwt: 1 };
+  // How many fields each tool marks on one render. Cron has five and the whole expression.
+  const writesPerRender = { cidr: 2, json: 1, cron: 6, jwt: 1 };
   const router = createRouter();
-  expect(countRenders(() => replace(host, App(router).node))).toBe(writesPerRender.cidr);
+  expect(countRenders(() => replace(host, App(router).node))).toBe(0);
   for (const id of ["json", "cron", "jwt", "cidr"] as const) {
     expect(countRenders(() => router.navigate(id))).toBe(writesPerRender[id]);
     expect(countRenders(() => router.navigate(id))).toBe(0);
   }
   router.destroy();
+});
+
+test("the home page links to every tool and opens it ready to type in", () => {
+  const router = createRouter();
+  replace(host, App(router).node);
+  const links = [...host.querySelectorAll<HTMLAnchorElement>(".home-tool")];
+  expect(links.map((link) => link.getAttribute("href"))).toEqual([
+    "/jwt",
+    "/cron",
+    "/json",
+    "/cidr",
+  ]);
+  links[3]?.click();
+  expect(window.location.pathname).toBe("/cidr");
+  expect(document.activeElement).toBe(host.querySelector("#ipv4-input"));
+
+  click("outils");
+  expect(window.location.pathname).toBe("/");
+  expect(document.title).toBe("outils");
+  expect(host.querySelector("[aria-current]")).toBeNull();
+  router.destroy();
+});
+
+test("HighlightedJson colours the text without changing it", () => {
+  const text = JSON.stringify(
+    { 'a "b": 1': "x: 2, true", "\\": [-1.5e-10, true, false, null, {}, ""], url: "http://a/" },
+    null,
+    2,
+  );
+  const node = HighlightedJson(text);
+  expect(node.textContent).toBe(text);
+  const found = (selector: string) =>
+    [...node.querySelectorAll(selector)].map((el) => el.textContent);
+  expect(found(".json-key")).toEqual(['"a \\"b\\": 1"', '"\\\\"', '"url"']);
+  expect(found(".is-string")).toEqual(['"x: 2, true"', '""', '"http://a/"']);
+  expect(found(".is-number")).toEqual(["-1.5e-10"]);
+  expect(found(".is-boolean, .is-null")).toEqual(["true", "false", "null"]);
 });

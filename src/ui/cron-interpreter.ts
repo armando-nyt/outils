@@ -4,13 +4,23 @@ import {
   describeCron,
   getNextRuns,
   type ParsedCron,
+  type ParsedCronField,
   parseCron,
 } from "../cron/index.js";
 import { createCopier } from "./copy.js";
-import { setText, setValue, type View } from "./view.js";
+import { Reference } from "./reference.js";
+import { fitToText, setText, setValue, type View } from "./view.js";
 
 const DEFAULT_EXPRESSION = "0 9 * * 1-5";
 const NEXT_RUNS_COUNT = 10;
+const FIELDS = fieldsOf("* * * * *");
+
+const SYNTAX = [
+  { term: "*", meaning: "any value" },
+  { term: "1,15", meaning: "a list" },
+  { term: "1-5", meaning: "a range" },
+  { term: "*/10", meaning: "every 10th" },
+];
 
 type CronPreset = {
   readonly label: string;
@@ -25,6 +35,18 @@ const CRON_PRESETS: readonly CronPreset[] = [
   { label: "Monthly", expression: "0 0 1 * *" },
   { label: "@weekly", expression: "@weekly" },
 ];
+
+function fieldsOf(expression: string): readonly ParsedCronField[] {
+  const parsed = parseCron(expression);
+  return parsed.ok ? parsed.value.fieldList : [];
+}
+
+/** Writes a nickname such as "@weekly" out as its five fields. */
+function expand(expression: string): string {
+  return fieldsOf(expression)
+    .map((field) => field.raw)
+    .join(" ");
+}
 
 const SHORT_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
@@ -56,6 +78,7 @@ export function CronInterpreter(): View {
   let timezone: CronTimezone = "local";
   let parsed = parseCron(expression);
   let nextRuns = findNextRuns();
+  let draft: { index: number; text: string } | null = null;
   const copier = createCopier(render);
 
   function validCron(): ParsedCron | null {
@@ -71,8 +94,9 @@ export function CronInterpreter(): View {
     };
   }
 
-  function setExpression(next: string): void {
+  function setExpression(next: string, nextDraft: typeof draft = null): void {
     copier.clear();
+    draft = nextDraft;
     expression = next;
     parsed = parseCron(expression);
     nextRuns = findNextRuns();
@@ -85,24 +109,80 @@ export function CronInterpreter(): View {
     render();
   }
 
-  function FieldCard(index: number): View {
-    const name = html.span({ className: "cron-field-name" });
-    const token = html.code({ className: "cron-field-token" });
-    const meaning = html.p({ className: "cron-field-meaning" });
-    const range = html.span({ className: "cron-field-range" });
-    const node = html.div(html.div({ className: "cron-field-top" }, name, token), meaning, range);
+  /** The text of each field, including one that is half typed. */
+  function fieldTexts(): string[] {
+    const texts = parsed.ok
+      ? parsed.value.fieldList.map((field) => field.raw)
+      : expression.trim().split(/\s+/);
+    if (draft) texts[draft.index] = draft.text;
+    return texts;
+  }
+
+  // An emptied field counts as "*", but stays empty on screen until focus leaves it.
+  function setField(index: number, text: string): void {
+    const texts = fieldTexts();
+    draft = { index, text };
+    texts[index] = text;
+    setExpression(FIELDS.map((_, i) => texts[i]?.trim() || "*").join(" "), draft);
+  }
+
+  function FieldEditor(index: number): View & { input: HTMLInputElement } {
+    const { name, label, rangeLabel } = FIELDS[index] as ParsedCronField;
+    const id = `cron-field-${name}`;
+    const input: HTMLInputElement = html.input({
+      id,
+      type: "text",
+      autocomplete: "off",
+      autocapitalize: "off",
+      spellcheck: false,
+      "data-main-field": index === 0 ? "" : undefined,
+      "aria-describedby": `${id}-meaning cron-error`,
+      onfocus: () => input.select(),
+      onblur: () => {
+        if (draft?.index !== index) return;
+        draft = null;
+        setValue(input, fieldTexts()[index] ?? "");
+        fitToText(input);
+      },
+      oninput: () => {
+        // A space ends the field, as it does in a crontab. On its own it skips the field.
+        const isDone = /\s$/.test(input.value);
+        const text = input.value.replace(/\s+/g, "");
+        if (text || !isDone) setField(index, text);
+        else render();
+        if (isDone) editors[index + 1]?.input.focus();
+      },
+      onpaste: (event) => {
+        const pasted = event.clipboardData?.getData("text").trim() ?? "";
+        if (!/\s|^@/.test(pasted)) return;
+        event.preventDefault();
+        setExpression(pasted);
+        input.select();
+      },
+    });
+    const meaning = html.p({ id: `${id}-meaning`, className: "cron-field-meaning" });
+    const node = html.div(
+      { "data-cron-field": name },
+      html.label({ htmlFor: id, className: "field-label" }, label),
+      input,
+      meaning,
+      html.span({ className: "cron-field-range" }, rangeLabel),
+    );
 
     return {
       node,
+      input,
       render() {
         const field = validCron()?.fieldList[index];
-        if (!field) return;
-        node.className = `cron-field-card ${field.isWildcard ? "is-wildcard" : "is-restricted"}`;
-        node.dataset.cronField = field.name;
-        setText(name, field.label);
-        setText(token, field.raw);
-        setText(meaning, field.description);
-        setText(range, field.rangeLabel);
+        const isInvalid = !parsed.ok && parsed.field === name;
+        const text = fieldTexts()[index] ?? "";
+        setValue(input, text);
+        fitToText(input);
+        input.className = isInvalid ? "hero-input is-invalid" : "hero-input";
+        input.setAttribute("aria-invalid", String(isInvalid));
+        const isWildcard = field ? field.isWildcard : text === "*";
+        node.className = `cron-field-card hero-part ${isWildcard ? "is-wildcard" : "is-restricted"}`;
+        setText(meaning, field?.description ?? "");
       },
     };
   }
@@ -116,12 +196,13 @@ export function CronInterpreter(): View {
         return cron && describeCron(cron);
       },
     });
+    const description = html.p({ className: "headline cron-description-text" });
     const header = html.div(
       { className: "panel-header" },
-      html.h2({ id: "cron-summary-heading", className: "panel-title" }, "Human-readable schedule"),
+      html.h2({ id: "cron-summary-heading", className: "sr-only" }, "Human-readable schedule"),
+      description,
       copyButton.node,
     );
-    const description = html.p({ className: "cron-description-text" });
     const node = html.section({
       className: "panel cron-summary-panel",
       "aria-labelledby": "cron-summary-heading",
@@ -142,7 +223,6 @@ export function CronInterpreter(): View {
         replace(
           node,
           header,
-          description,
           cron.nickname
             ? html.p(
                 { className: "cron-expanded-note" },
@@ -244,15 +324,6 @@ export function CronInterpreter(): View {
 
   function Results(): View {
     const summary = SummaryPanel();
-    const cards = [0, 1, 2, 3, 4].map(FieldCard);
-    const breakdown = html.section(
-      { className: "panel cron-breakdown-panel", "aria-labelledby": "cron-breakdown-heading" },
-      html.h2({ id: "cron-breakdown-heading", className: "panel-title" }, "Field breakdown"),
-      html.div(
-        { className: "cron-fields-grid" },
-        cards.map((card) => card.node),
-      ),
-    );
     const runs = RunsPanel();
     const node = html.div({ className: "results-stack" });
     let copyErrorNote: HTMLElement | null = null;
@@ -261,13 +332,12 @@ export function CronInterpreter(): View {
       node,
       render() {
         summary.render();
-        for (const card of cards) card.render();
         runs.render();
         copyErrorNote = copier.error
           ? (copyErrorNote ?? html.p({ className: "copy-error-note", role: "alert" }))
           : null;
         if (copyErrorNote) setText(copyErrorNote, copier.error);
-        replace(node, copyErrorNote, summary.node, breakdown, runs.node);
+        replace(node, copyErrorNote, summary.node, runs.node);
       },
     };
   }
@@ -295,32 +365,42 @@ export function CronInterpreter(): View {
       preset.label,
     ),
   }));
+  const editors: ReturnType<typeof FieldEditor>[] = FIELDS.map((_, index) => FieldEditor(index));
   const inputPanel = html.section(
-    { className: "panel input-panel", "aria-labelledby": "cron-input-heading" },
+    { className: "hero input-panel", "aria-labelledby": "cron-input-heading" },
     html.h2({ id: "cron-input-heading", className: "sr-only" }, "Cron expression input"),
     html.div(
-      { className: "field-group" },
-      html.div(
-        { className: "cron-label-row" },
-        html.label(
-          { htmlFor: "cron-expression-input", className: "field-label" },
-          "Cron expression",
-        ),
-        copyExpression.node,
-      ),
-      expressionField,
-      html.p(
-        { id: "cron-hint", className: "field-hint" },
-        "Format: minute hour day-of-month month day-of-week, or @yearly, @monthly, @weekly, @daily, @hourly.",
-      ),
-      error,
+      { className: "hero-line cron-fields" },
+      editors.map((editor) => editor.node),
     ),
     html.div(
-      { className: "presets-row", role: "group", "aria-label": "Common cron schedules" },
-      presets.map((preset) => preset.node),
+      { className: "cron-expression-row" },
+      html.label(
+        { htmlFor: "cron-expression-input", className: "field-label" },
+        "Whole expression",
+      ),
+      expressionField,
+      copyExpression.node,
+    ),
+    error,
+    html.p(
+      { id: "cron-hint", className: "field-hint" },
+      "Paste an expression into any field. Also accepts @yearly, @monthly, @weekly, @daily and @hourly.",
     ),
   );
-  const main = html.div({ className: "calculator-main" });
+  const reference = html.div(
+    { className: "reference-stack" },
+    Reference({ title: "Syntax", rows: SYNTAX }),
+    Reference({
+      title: "Start from",
+      label: "Common cron schedules",
+      rows: presets.map(({ node, expression }) => ({
+        term: node,
+        meaning: html.code(expand(expression)),
+      })),
+    }),
+  );
+  const main = html.div({ className: "tool-main has-reference" });
   const liveStatus = html.div({ className: "sr-only", role: "status", "aria-live": "polite" });
   let results: View | null = null;
 
@@ -330,6 +410,7 @@ export function CronInterpreter(): View {
     expressionField.setAttribute("aria-invalid", String(!parsed.ok));
     setText(error, parsed.ok ? "" : parsed.error);
     copyExpression.render();
+    for (const editor of editors) editor.render();
 
     const current = expression.trim().toLowerCase();
     for (const preset of presets) {
@@ -341,19 +422,12 @@ export function CronInterpreter(): View {
     results = parsed.ok ? (results ?? Results()) : null;
     results?.render();
     setText(liveStatus, copier.announcement);
-    replace(main, inputPanel, results?.node, liveStatus);
+    replace(main, inputPanel, results?.node, reference, liveStatus);
   }
 
   const node = html.div(
     { className: "tool-view cron-view" },
-    html.div(
-      { className: "tool-header" },
-      html.h1({ className: "page-title" }, "Cron Job Interpreter"),
-      html.p(
-        { className: "page-subtitle" },
-        "Translate 5-field POSIX cron expressions and @nicknames into plain English and upcoming run times locally in your browser.",
-      ),
-    ),
+    html.h1({ className: "sr-only" }, "Cron Job Interpreter"),
     main,
   );
   onCleanup(node, copier.clear);

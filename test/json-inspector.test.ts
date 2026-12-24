@@ -3,7 +3,7 @@ import { replace } from "chico";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "../src/ui/app.js";
 import { JsonInspector } from "../src/ui/json-inspector.js";
-import { createRouter, resolveToolFromPath } from "../src/ui/router.js";
+import { createRouter, resolvePageFromPath } from "../src/ui/router.js";
 
 function setTextareaValue(el: HTMLTextAreaElement, value: string): void {
   el.value = value;
@@ -36,20 +36,20 @@ describe("Router and multi-utility navigation", () => {
     vi.restoreAllMocks();
   });
 
-  test("resolves /cidr, /json, and defaults cleanly", () => {
-    expect(resolveToolFromPath("/")).toBe("cidr");
-    expect(resolveToolFromPath("/cidr")).toBe("cidr");
-    expect(resolveToolFromPath("/cidr/")).toBe("cidr");
-    expect(resolveToolFromPath("/json")).toBe("json");
-    expect(resolveToolFromPath("/json/")).toBe("json");
-    expect(resolveToolFromPath("/unknown")).toBe("cidr");
+  test("resolves tool paths, and shows the home page for anything else", () => {
+    expect(resolvePageFromPath("/")).toBe("home");
+    expect(resolvePageFromPath("/cidr")).toBe("cidr");
+    expect(resolvePageFromPath("/cidr/")).toBe("cidr");
+    expect(resolvePageFromPath("/json")).toBe("json");
+    expect(resolvePageFromPath("/json/")).toBe("json");
+    expect(resolvePageFromPath("/unknown")).toBe("home");
   });
 
   test("switches tools via links, handles popstate, and preserves modifier-key clicks", () => {
     router = createRouter();
     replace(container, App(router).node);
 
-    expect(container.querySelector("h1")?.textContent).toBe("IPv4 CIDR Calculator");
+    expect(container.querySelector("h1")?.textContent).toBe("outils");
 
     const jsonLink = container.querySelector<HTMLAnchorElement>('a[href="/json"]');
     if (!jsonLink) throw new Error("Missing JSON Inspector nav link");

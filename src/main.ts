@@ -1,9 +1,12 @@
+import "./styles/theme.css";
 import "./styles/main.css";
+import "./styles/home.css";
 import "./styles/cron.css";
 import "./styles/jwt.css";
 import { replace } from "chico";
 import { App } from "./ui/app.js";
 import { createRouter } from "./ui/router.js";
+import { focusMainField } from "./ui/view.js";
 
 const root = document.querySelector("#app");
 if (!root) {
@@ -12,3 +15,4 @@ if (!root) {
 
 const router = createRouter();
 replace(root, App(router).node);
+focusMainField(root);

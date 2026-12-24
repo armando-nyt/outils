@@ -9,9 +9,10 @@ import {
   parsePrefix,
 } from "../cidr/index.js";
 import { createCopier } from "./copy.js";
-import { setText, setValue, type View } from "./view.js";
+import { Reference } from "./reference.js";
+import { fitToText, setText, setValue, type View } from "./view.js";
 
-const COMMON_PREFIXES = [8, 16, 22, 24, 30, 31, 32] as const;
+const COMMON_PREFIXES = [8, 16, 20, 22, 24, 26, 28, 30, 31, 32] as const;
 
 type ResultField = {
   id: string;
@@ -49,6 +50,10 @@ const RESULT_FIELDS: readonly ResultField[] = [
 
 function formatCount(value: number): string {
   return value.toLocaleString("en-US");
+}
+
+function describeHosts(count: number, adjective = ""): string {
+  return `${formatCount(count)} ${adjective}${count === 1 ? "host" : "hosts"}`;
 }
 
 function describeSpecialSemantics(calc: CidrCalculation): string {
@@ -205,9 +210,10 @@ export function CidrCalculator(): View {
 
   function Results(): View {
     const rows = RESULT_FIELDS.map(ResultRow);
+    const headline = html.p({ className: "headline" });
     const details = html.section(
       { className: "panel results-panel", "aria-labelledby": "results-heading" },
-      html.h2({ id: "results-heading", className: "panel-title" }, "Subnet details"),
+      html.h2({ id: "results-heading", className: "sr-only" }, "Subnet details"),
       html.dl(
         { className: "results-list" },
         rows.map((row) => row.node),
@@ -222,6 +228,7 @@ export function CidrCalculator(): View {
       node,
       render() {
         if (!calculation) return;
+        setText(headline, describeHosts(calculation.usableHostAddresses, "usable "));
         for (const row of rows) row.render();
         bits.render();
 
@@ -234,13 +241,14 @@ export function CidrCalculator(): View {
           ? (copyErrorNote ?? html.p({ className: "copy-error-note", role: "alert" }))
           : null;
         if (copyErrorNote) setText(copyErrorNote, copier.error);
-        replace(node, semanticsNote, copyErrorNote, details, bits.node);
+        replace(node, headline, semanticsNote, copyErrorNote, bits.node, details);
       },
     };
   }
 
   const ipField = html.input({
     id: "ipv4-input",
+    "data-main-field": "",
     type: "text",
     inputMode: "decimal",
     autocomplete: "off",
@@ -286,30 +294,28 @@ export function CidrCalculator(): View {
 
   const presets = COMMON_PREFIXES.map((preset) => ({
     preset: String(preset),
+    hint: describeHosts(calculateCidr(0, preset).usableHostAddresses),
     node: html.button(
       { type: "button", onclick: () => setInputs({ prefix: String(preset) }) },
       `/${preset}`,
     ),
   }));
 
-  const main = html.div({ className: "calculator-main" });
+  const main = html.div({ className: "tool-main has-reference" });
   const inputPanel = html.section(
-    { className: "panel input-panel", "aria-labelledby": "input-heading" },
+    { className: "hero input-panel", "aria-labelledby": "input-heading" },
     html.h2({ id: "input-heading", className: "sr-only" }, "CIDR input"),
     html.div(
-      { className: "input-grid" },
+      { className: "hero-line" },
       html.div(
-        { className: "field-group" },
+        { className: "field-group hero-part is-network" },
         html.label({ htmlFor: "ipv4-input", className: "field-label" }, "IPv4 address"),
         ipField,
-        html.p(
-          { id: "ipv4-hint", className: "field-hint" },
-          "Paste full CIDR (e.g. 10.0.0.1/22) to fill both fields.",
-        ),
+        html.p({ id: "ipv4-hint", className: "field-hint" }, "Paste a full CIDR to fill both"),
         ipError,
       ),
       html.div(
-        { className: "field-group prefix-group" },
+        { className: "field-group hero-part is-prefix" },
         html.label({ htmlFor: "prefix-input", className: "field-label" }, "Prefix length"),
         html.div(
           { className: "prefix-input-row" },
@@ -329,11 +335,12 @@ export function CidrCalculator(): View {
       ),
       prefixSlider,
     ),
-    html.div(
-      { className: "presets-row", role: "group", "aria-label": "Common prefix lengths" },
-      presets.map((preset) => preset.node),
-    ),
   );
+  const reference = Reference({
+    title: "Prefix sizes",
+    label: "Common prefix lengths",
+    rows: presets.map(({ node, hint }) => ({ term: node, meaning: hint })),
+  });
   const liveStatus = html.div({ className: "sr-only", role: "status", "aria-live": "polite" });
   let results: View | null = null;
 
@@ -342,12 +349,14 @@ export function CidrCalculator(): View {
     const parsedPrefix = parsePrefix(prefix);
 
     setValue(ipField, ip);
-    ipField.className = parsedIp.ok ? "text-input" : "text-input is-invalid";
+    fitToText(ipField);
+    ipField.className = parsedIp.ok ? "hero-input" : "hero-input is-invalid";
     ipField.setAttribute("aria-invalid", String(!parsedIp.ok));
     setText(ipError, parsedIp.ok ? "" : parsedIp.error);
 
     setValue(prefixField, prefix);
-    prefixField.className = `text-input prefix-text-input${parsedPrefix.ok ? "" : " is-invalid"}`;
+    fitToText(prefixField);
+    prefixField.className = parsedPrefix.ok ? "hero-input" : "hero-input is-invalid";
     prefixField.setAttribute("aria-invalid", String(!parsedPrefix.ok));
     setText(prefixError, parsedPrefix.ok ? "" : parsedPrefix.error);
 
@@ -362,19 +371,12 @@ export function CidrCalculator(): View {
     results = calculation ? (results ?? Results()) : null;
     results?.render();
     setText(liveStatus, copier.announcement);
-    replace(main, inputPanel, results?.node, liveStatus);
+    replace(main, inputPanel, results?.node, reference, liveStatus);
   }
 
   const node = html.div(
     { className: "tool-view" },
-    html.div(
-      { className: "tool-header" },
-      html.h1({ className: "page-title" }, "IPv4 CIDR Calculator"),
-      html.p(
-        { className: "page-subtitle" },
-        "All calculations run locally in your browser. Inputs are never sent over the network.",
-      ),
-    ),
+    html.h1({ className: "sr-only" }, "IPv4 CIDR Calculator"),
     main,
   );
   onCleanup(node, copier.clear);
