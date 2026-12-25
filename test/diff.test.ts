@@ -23,8 +23,32 @@ describe("compareText", () => {
   test("marks the words that changed in a line", () => {
     expect(show("port: 80\n", "port: 443\n")).toEqual([["≠", "port: [80]", "port: [443]"]]);
     expect(show("let total = 1;\n", "let subtotal = 1;\n")).toEqual([
-      ["≠", "let [total] = 1;", "let [subtotal] = 1;"],
+      ["≠", "let total = 1;", "let [sub]total = 1;"],
     ]);
+  });
+
+  test("marks only the part of a word that changed", () => {
+    const changes = (before: string, after: string, options?: DiffOptions) =>
+      show(before, after, options).map(([, left, right]) => [left, right]);
+    expect(changes("foo", "foobar")).toEqual([["foo", "foo[bar]"]]);
+    expect(changes("foobar", "foo")).toEqual([["foo[bar]", "foo"]]);
+    expect(changes("bar", "foobarbaz")).toEqual([["bar", "[foo]bar[baz]"]]);
+    expect(changes("getUserName()", "getUserId()")).toEqual([["getUser[Name]()", "getUser[Id]()"]]);
+    expect(changes("foo one", "foobar ones")).toEqual([["foo one", "foo[bar] one[s]"]]);
+    expect(changes("FOO", "foobar", { ignoreCase: true })).toEqual([["FOO", "foo[bar]"]]);
+    expect(changes("foo", "foo and then a great deal more text")).toEqual([
+      ["foo", "foo[ and then a great deal more text]"],
+    ]);
+  });
+
+  test("marks a whole word when little of it stayed", () => {
+    expect(show("on: false", "on: true")).toEqual([["≠", "on: [false]", "on: [true]"]]);
+    expect(show("port 8080", "port 8443")).toEqual([["≠", "port [8080]", "port [8443]"]]);
+  });
+
+  test("never cuts a character in half", () => {
+    expect(show("x caf\u0065", "x caf\u0065\u0301")).toEqual([["≠", "x caf[e]", "x caf[e\u0301]"]]);
+    expect(show("ab\u{20000}", "ab\u{20001}")).toEqual([["≠", "ab[\u{20000}]", "ab[\u{20001}]"]]);
   });
 
   test("puts changed lines beside the ones they resemble", () => {

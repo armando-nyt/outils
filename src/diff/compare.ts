@@ -1,6 +1,6 @@
 import { type Match, matchSequences } from "./match.js";
 import type { DiffLine, DiffOptions, DiffPart, DiffRow, DiffSection, TextDiff } from "./types.js";
-import { compareWords, similarity, tokenize } from "./words.js";
+import { compareWords, edgeSimilarity, isBlank, similarity, tokenize } from "./words.js";
 
 /** Lines less alike than this are shown as one removed and one added, with no words marked. */
 const MIN_SIMILARITY = 0.4;
@@ -116,13 +116,22 @@ function countWords(lines: readonly string[][]): number {
 function pairLines(
   before: readonly string[],
   after: readonly string[],
-  { ignoreCase }: DiffOptions,
+  options: DiffOptions,
 ): Match[] {
-  const tokensOf = (line: string) => tokenize(ignoreCase ? line.toLowerCase() : line);
+  if (before.length === 1 && after.length === 1) {
+    // One line in place of another: worth comparing if anything at all stayed.
+    const words = compareWords(before[0] as string, after[0] as string, options);
+    return words.before.some((part) => !part.changed && !isBlank(part.text)) ? [[0, 0]] : [];
+  }
+
+  const tokensOf = (line: string) => tokenize(options.ignoreCase ? line.toLowerCase() : line);
   const beforeTokens = before.map(tokensOf);
   const afterTokens = after.map(tokensOf);
   const likeness = (i: number, j: number) => {
-    const score = similarity(beforeTokens[i] as string[], afterTokens[j] as string[]);
+    const score = Math.max(
+      similarity(beforeTokens[i] as string[], afterTokens[j] as string[]),
+      edgeSimilarity(before[i] as string, after[j] as string, options),
+    );
     return score >= MIN_SIMILARITY ? score : 0;
   };
 

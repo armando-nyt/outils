@@ -6,9 +6,27 @@ import { matchSequences } from "../src/diff/match.js";
 /** Few distinct lines, so that texts share many of them and repeat them. */
 const text = fc
   .tuple(
-    fc.array(fc.constantFrom("", " ", "a", "A", "b", "a b", "a  b", "\tb", "x = 1", "x = 2", "é"), {
-      maxLength: 14,
-    }),
+    fc.array(
+      fc.constantFrom(
+        "",
+        " ",
+        "a",
+        "A",
+        "b",
+        "a b",
+        "a  b",
+        "\tb",
+        "x = 1",
+        "x = 2",
+        "é",
+        "foo",
+        "foobar",
+        "barfoo x",
+      ),
+      {
+        maxLength: 14,
+      },
+    ),
     fc.constantFrom("", "\n"),
   )
   .map(([lines, end]) => lines.join("\n") + end);
