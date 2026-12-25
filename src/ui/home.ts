@@ -1,7 +1,7 @@
 import { html } from "chico";
 import { TOOLS, type ToolId } from "./router.js";
 
-type Part = { text: string; label?: string; tone?: "a" | "b" | "c" };
+type Part = { text: string; label?: string; tone?: "a" | "b" | "c" | "d" };
 
 /** An example of what each tool reads, with its parts labelled. */
 const SPECIMENS: Record<ToolId, { spaced?: boolean; parts: readonly Part[] }> = {
@@ -31,6 +31,14 @@ const SPECIMENS: Record<ToolId, { spaced?: boolean; parts: readonly Part[] }> = 
       { text: ": " },
       { text: "443", label: "number", tone: "c" },
       { text: " }" },
+    ],
+  },
+  diff: {
+    parts: [
+      { text: "retries: " },
+      { text: "-3", label: "removed", tone: "a" },
+      { text: " " },
+      { text: "+5", label: "added", tone: "d" },
     ],
   },
   cidr: {

@@ -218,7 +218,7 @@ describe("CronInterpreter UI", () => {
     replace(container, CronInterpreter().node);
 
     const buttons = Array.from(
-      container.querySelectorAll<HTMLButtonElement>(".cron-tz-toggle button"),
+      container.querySelectorAll<HTMLButtonElement>(".toggle-group button"),
     );
     const localBtn = buttons.find((b) => b.textContent === "Local");
     const utcBtn = buttons.find((b) => b.textContent === "UTC");
