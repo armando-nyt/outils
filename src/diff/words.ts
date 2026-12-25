@@ -8,8 +8,6 @@ const WORD_EFFORT = 200;
 const WORD_LOOKAHEAD = 20;
 /** Shorter lines, such as a lone bracket, are found inside others by chance. */
 const MIN_KEPT = 3;
-/** Past this many words, two lines are marked as changed throughout. */
-const MAX_WORDS = 50_000;
 
 export function tokenize(line: string): string[] {
   return line.match(TOKEN) ?? [];
@@ -48,9 +46,6 @@ export function compareWords(
 ): { before: DiffPart[]; after: DiffPart[] } {
   const beforeTokens = tokenize(before);
   const afterTokens = tokenize(after);
-  if (beforeTokens.length + afterTokens.length > MAX_WORDS) {
-    return { before: [{ text: before, changed: true }], after: [{ text: after, changed: true }] };
-  }
   const keyOf = (token: string) => (options.ignoreCase ? token.toLowerCase() : token);
   const matches = matchSequences(beforeTokens.map(keyOf), afterTokens.map(keyOf), WORD_EFFORT);
 

@@ -9,6 +9,22 @@ const MAX_PAIRINGS = 2500;
 /** The same, counted in words looked at: a few very long lines cost as much as many short ones. */
 const MAX_PAIRING_WORDS = 1_000_000;
 
+/**
+ * Characters compared word by word in one diff. Finding words is the slow part, so
+ * later lines are only shown as removed and added.
+ */
+const MAX_WORD_CHARACTERS = 500_000;
+
+/** What is left of that. Comparing two lines spends their length, if there is enough. */
+type Budget = { left: number };
+
+function spend(budget: Budget, before: string, after: string): boolean {
+  const cost = before.length + after.length;
+  if (cost > budget.left) return false;
+  budget.left -= cost;
+  return true;
+}
+
 const MAX_LINES = 50_000;
 const MAX_CHARACTERS = 2_000_000;
 
@@ -41,6 +57,7 @@ export function compareText(before: string, after: string, options: DiffOptions 
   let removed = 0;
   let nextBefore = 0;
   let nextAfter = 0;
+  const budget: Budget = { left: MAX_WORD_CHARACTERS };
   const end: Match = [beforeLines.length, afterLines.length];
   for (const [i, j] of [...matches, end]) {
     removed += i - nextBefore;
@@ -49,7 +66,7 @@ export function compareText(before: string, after: string, options: DiffOptions 
       before: beforeLines.slice(nextBefore, i),
       after: afterLines.slice(nextAfter, j),
     };
-    for (const row of changedRows(gap, nextBefore, nextAfter, options)) rows.push(row);
+    for (const row of changedRows(gap, nextBefore, nextAfter, options, budget)) rows.push(row);
     if (i < beforeLines.length && j < afterLines.length) {
       rows.push({
         changed: false,
@@ -83,11 +100,12 @@ function changedRows(
   beforeStart: number,
   afterStart: number,
   options: DiffOptions,
+  budget: Budget,
 ): DiffRow[] {
   const rows: DiffRow[] = [];
   let i = 0;
   let j = 0;
-  const pairs = pairLines(gap.before, gap.after, options);
+  const pairs = pairLines(gap.before, gap.after, options, budget);
   for (const [pairI, pairJ] of [...pairs, [gap.before.length, gap.after.length] as const]) {
     while (i < pairI || j < pairJ) {
       const before = i < pairI ? toLine(gap.before[i] as string, beforeStart + i++) : null;
@@ -98,11 +116,13 @@ function changedRows(
     if (i === gap.before.length || j === gap.after.length) continue;
     const before = gap.before[i] as string;
     const after = gap.after[j] as string;
-    const words = compareWords(withoutBreak(before), withoutBreak(after), options);
+    const words = spend(budget, before, after)
+      ? compareWords(withoutBreak(before), withoutBreak(after), options)
+      : null;
     rows.push({
       changed: true,
-      before: toLine(before, beforeStart + i++, words.before),
-      after: toLine(after, afterStart + j++, words.after),
+      before: toLine(before, beforeStart + i++, words?.before),
+      after: toLine(after, afterStart + j++, words?.after),
     });
   }
   return rows;
@@ -117,9 +137,11 @@ function pairLines(
   before: readonly string[],
   after: readonly string[],
   options: DiffOptions,
+  budget: Budget,
 ): Match[] {
   if (before.length === 1 && after.length === 1) {
     // One line in place of another: worth comparing if anything at all stayed.
+    if (!spend(budget, before[0] as string, after[0] as string)) return [];
     const words = compareWords(before[0] as string, after[0] as string, options);
     return words.before.some((part) => !part.changed && !isBlank(part.text)) ? [[0, 0]] : [];
   }

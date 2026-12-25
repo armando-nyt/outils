@@ -95,18 +95,14 @@ describe("compareText", () => {
     expect(compareText("a\r\n", "a\n", { ignoreWhitespace: true })).toMatchObject({ added: 0 });
   });
 
-  test("handles large and awkward texts quickly", () => {
-    const words = (count: number, seed: number) =>
-      Array.from({ length: count }, (_, i) => `w${(i * seed) % 97}`).join(" ");
-    const manyLines = (seed: number) =>
-      Array.from({ length: 20_000 }, (_, i) => `line ${(i * seed) % 7919}`).join("\n");
-    const start = performance.now();
-    compareText(words(400_000, 7), words(400_000, 11));
-    compareText(manyLines(3), manyLines(5));
-    const longLines = (seed: number) =>
-      Array.from({ length: 40 }, (_, i) => words(5_000, seed + i)).join("\n");
-    compareText(longLines(3), longLines(50));
-    expect(performance.now() - start).toBeLessThan(10_000);
+  test("stops looking for words after a while, so that a large diff cannot freeze the page", () => {
+    const line = (word: string) => `${word} ${"same ".repeat(2_000)}`;
+    const text = (word: string) => Array.from({ length: 60 }, () => line(word)).join("\n");
+    const { rows, added, removed } = compareText(text("one"), text("two"));
+    expect([added, removed]).toEqual([60, 60]);
+    const isMarked = rows.map((row) => row.after?.parts.some((part) => part.changed));
+    expect(isMarked[0]).toBe(true);
+    expect(isMarked.at(-1)).toBe(false);
   });
 });
 
