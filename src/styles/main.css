@@ -315,6 +315,19 @@ textarea {
   color: var(--on-accent);
 }
 
+.toggle-group {
+  display: inline-flex;
+}
+
+.toggle-group .tool-btn:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+
+.toggle-group .tool-btn:last-child {
+  border-left: 0;
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
 .copy-btn.is-copied {
   border-color: var(--success);
   color: var(--success);
@@ -545,8 +558,7 @@ textarea {
 
 /* JSON */
 
-.json-textarea,
-.jwt-textarea {
+.text-input {
   --edge: var(--line);
   display: block;
   width: 100%;
@@ -562,19 +574,16 @@ textarea {
   tab-size: 2;
 }
 
-.json-textarea:focus,
-.jwt-textarea:focus {
+.text-input:focus {
   --edge: var(--accent);
   box-shadow: 0 2px var(--edge);
 }
 
-.json-textarea.is-invalid,
-.jwt-textarea.is-invalid {
+.text-input.is-invalid {
   --edge: var(--danger);
 }
 
-.json-textarea::placeholder,
-.jwt-textarea::placeholder {
+.text-input::placeholder {
   color: var(--text-muted);
 }
 
@@ -752,8 +761,16 @@ textarea {
     margin-left: 0;
   }
 
+  .site-header {
+    column-gap: 0.8rem;
+  }
+
+  .tool-nav {
+    gap: 0;
+  }
+
   .tool-nav-link {
-    padding-block: 0.65rem;
+    padding: 0.65rem 0.5rem;
   }
 
   .reference-row {
@@ -775,8 +792,7 @@ textarea {
   }
 
   /* Below 16px, iOS zooms the page when a field is focused. */
-  .json-textarea,
-  .jwt-textarea {
+  .text-input {
     font-size: 1rem;
   }
 }

@@ -138,6 +138,9 @@ jobs:
           JWT_ROUTE_HTML=$(curl -fsS http://127.0.0.1:8080/jwt)
           echo "$JWT_ROUTE_HTML" | grep -q "<div id=\"app\"></div>"
 
+          DIFF_ROUTE_HTML=$(curl -fsS http://127.0.0.1:8080/diff)
+          echo "$DIFF_ROUTE_HTML" | grep -q "<div id=\"app\"></div>"
+
   publish:
     name: Publish image to GHCR
     needs: [verify, container-verify]

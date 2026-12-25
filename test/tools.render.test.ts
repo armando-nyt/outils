@@ -8,6 +8,7 @@ import { CronInterpreter } from "../src/ui/cron-interpreter.js";
 import { HighlightedJson } from "../src/ui/highlighted-json.js";
 import { JwtInspector } from "../src/ui/jwt-inspector.js";
 import { createRouter } from "../src/ui/router.js";
+import { TextDiff } from "../src/ui/text-diff.js";
 import type { View } from "../src/ui/view.js";
 
 let host: HTMLDivElement;
@@ -131,10 +132,54 @@ const tools: Array<{ name: string; create: () => View; actions: Actions }> = [
     },
   },
   {
+    name: "TextDiff",
+    create: TextDiff,
+    actions: {
+      "initial render": () => {},
+      sample: () => click("Load sample"),
+      "one side only": () => type("#diff-before", "a"),
+      "same text": () => {
+        type("#diff-before", "a");
+        type("#diff-after", "a");
+      },
+      ignore: () => {
+        click("Load sample");
+        click("Ignore whitespace");
+        click("Ignore case");
+      },
+      layout: () => {
+        click("Load sample");
+        click("One column");
+      },
+      unfold: () => {
+        const lines = "same\n".repeat(30);
+        type("#diff-before", `${lines}a`);
+        type("#diff-after", `${lines}b`);
+        click("Show 27 unchanged lines");
+      },
+      "too large": () => {
+        type("#diff-before", "\n".repeat(50_000));
+        type("#diff-after", "a");
+      },
+      clear: () => {
+        click("Load sample");
+        click("Clear");
+      },
+      copy: () => {
+        click("Load sample");
+        return copy("Copy patch");
+      },
+      "failed copy": () => {
+        click("Load sample");
+        return failCopy("Copy patch");
+      },
+    },
+  },
+  {
     name: "App",
     create: () => App(createRouter()),
     actions: Object.fromEntries(
-      ["outils", "CIDR", "JSON", "Cron", "JWT"].map((label) => [label, () => click(label)]),
+      ["outils", "CIDR", "Diff", "JSON", "Cron", "JWT"].map((label) => [label, () => click(label)]),
     ),
   },
 ];
@@ -162,6 +207,11 @@ describe("repeating render() changes nothing", () => {
   });
 });
 
+/** Moving focus or the selection makes jsdom queue events on 0 ms timers of its own. */
+function letJsdomFinish(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 describe("unmounting leaks nothing", () => {
   test.each(cases.filter(({ name }) => name !== "App"))("$name: $action", async (options) => {
     const leaks = checkLeaks();
@@ -169,6 +219,7 @@ describe("unmounting leaks nothing", () => {
       replace(host, options.create().node);
       await options.act();
       replace(host);
+      await letJsdomFinish();
     } finally {
       leaks.assertClean();
     }
@@ -180,11 +231,11 @@ describe("unmounting leaks nothing", () => {
     replace(host, App(router).node);
     router.navigate("cidr");
     await copy();
-    for (const page of ["json", "cron", "home", "jwt", "cidr"] as const) router.navigate(page);
+    for (const page of ["json", "cron", "home", "diff", "jwt", "cidr"] as const)
+      router.navigate(page);
     replace(host);
     router.destroy();
-    // Selecting a field's text makes jsdom queue a "select" event on a 0 ms timer.
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await letJsdomFinish();
     leaks.assertClean();
   });
 });
@@ -230,9 +281,10 @@ test("the home page links to every tool and opens it ready to type in", () => {
     "/jwt",
     "/cron",
     "/json",
+    "/diff",
     "/cidr",
   ]);
-  links[3]?.click();
+  links[4]?.click();
   expect(window.location.pathname).toBe("/cidr");
   expect(document.activeElement).toBe(host.querySelector("#ipv4-input"));
 
