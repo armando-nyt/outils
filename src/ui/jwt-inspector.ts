@@ -423,7 +423,7 @@ export function JwtInspector(): View {
   function render(): void {
     const error = decoded.ok || decoded.error.kind === "empty" ? "" : decoded.error.message;
     setValue(textarea, rawInput);
-    textarea.className = error ? "jwt-textarea is-invalid" : "jwt-textarea";
+    textarea.className = error ? "text-input jwt-textarea is-invalid" : "text-input jwt-textarea";
     textarea.setAttribute("aria-invalid", String(error !== ""));
     clearButton.disabled = rawInput === "";
 

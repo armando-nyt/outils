@@ -88,19 +88,6 @@
   gap: 0.6rem;
 }
 
-.cron-tz-toggle {
-  display: inline-flex;
-}
-
-.cron-tz-toggle .tool-btn:first-child {
-  border-radius: var(--radius) 0 0 var(--radius);
-}
-
-.cron-tz-toggle .tool-btn:last-child {
-  border-left: 0;
-  border-radius: 0 var(--radius) var(--radius) 0;
-}
-
 .cron-runs-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

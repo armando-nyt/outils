@@ -1,0 +1,153 @@
+.diff-inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.2rem 2rem;
+}
+
+.diff-inputs .is-before > .field-label {
+  color: var(--part-a);
+}
+
+.diff-inputs .is-after > .field-label {
+  color: var(--part-d);
+}
+
+.diff-actions {
+  margin-top: 0.8rem;
+}
+
+.diff-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem 1.5rem;
+}
+
+.diff-notes {
+  margin-top: 0.4rem;
+}
+
+.diff-table {
+  width: 100%;
+  margin-top: 1.2rem;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  line-height: 1.6;
+  tab-size: 4;
+}
+
+.diff-table td {
+  padding: 0 0.5rem;
+  vertical-align: top;
+}
+
+.diff-number {
+  width: 3.6rem;
+}
+
+.diff-mark {
+  width: 1.6rem;
+}
+
+/* Kept out of selections, so copying from the table gives only the text. */
+.diff-table td.diff-number,
+.diff-table td.diff-mark {
+  color: var(--text-muted);
+  text-align: right;
+  user-select: none;
+}
+
+.diff-table td.diff-mark {
+  color: var(--text);
+  text-align: center;
+}
+
+.diff-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff-table .is-removed {
+  background: var(--removed-line);
+}
+
+.diff-table .is-added {
+  background: var(--added-line);
+}
+
+.is-removed .diff-word {
+  background: var(--removed-word);
+}
+
+.is-added .diff-word {
+  background: var(--added-word);
+}
+
+.diff-space {
+  position: relative;
+}
+
+/* Drawn over the real character, which stays in the text. */
+.diff-space::before {
+  content: attr(data-mark);
+  position: absolute;
+  left: 0;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.diff-hidden::before {
+  content: attr(data-code);
+  padding: 0 0.25rem;
+  border-radius: var(--radius-small);
+  background: var(--warning);
+  color: var(--bg);
+  font-size: 0.8em;
+}
+
+.diff-fold {
+  width: 100%;
+  padding: 0.35rem 0.5rem;
+  border: 0;
+  background: var(--raised);
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  text-align: left;
+}
+
+.diff-fold:hover {
+  color: var(--accent);
+}
+
+.diff-table td.diff-fold-cell {
+  padding: 0.25rem 0;
+}
+
+@media (max-width: 820px) {
+  .diff-inputs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .diff-table {
+    font-size: 0.8rem;
+  }
+
+  .diff-table td {
+    padding: 0 0.3rem;
+  }
+
+  .diff-number {
+    width: 2.4rem;
+  }
+
+  .diff-mark {
+    width: 1.2rem;
+  }
+
+  .diff-fold {
+    min-height: 2.4rem;
+  }
+}

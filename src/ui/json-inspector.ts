@@ -308,7 +308,9 @@ export function JsonInspector(): View {
       ),
       render() {
         setValue(textarea, rawInput);
-        textarea.className = parsed.ok ? "json-textarea" : "json-textarea is-invalid";
+        textarea.className = parsed.ok
+          ? "text-input json-textarea"
+          : "text-input json-textarea is-invalid";
         textarea.setAttribute("aria-invalid", String(!parsed.ok));
         setText(error, parsed.ok ? "" : parsed.error.message);
         for (const button of rewriteButtons) button.disabled = !parsed.ok;

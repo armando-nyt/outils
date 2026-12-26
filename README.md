@@ -10,6 +10,7 @@ The home page (`/`) lists every tool, each shown by a labelled example of what i
 - **JSON Inspector** (`/json`): Format, validate, minify, and interactively explore JSON with per-field collapse/expand, depth controls, value masking, JSONPath/value copying, and a clean screenshot view.
 - **Cron Interpreter** (`/cron`): Write a schedule field by field, or parse 5-field POSIX/Vixie cron expressions and `@`-nicknames, with plain-English descriptions of the whole and of each field, POSIX day-of-month/day-of-week notices, and the next 10 scheduled runs in Local or UTC time.
 - **JWT Inspector** (`/jwt`): Decode compact JWTs locally in the browser with RFC 4648 Base64URL/UTF-8 decoding, 64-bit integer precision preservation, RFC 7519 standard claims and expiry status, signature metadata, and `alg: none` / empty-signature / JWE notices.
+- **Text Diff** (`/diff`): Compare two texts line by line and word by word, side by side or in one column, with unchanged stretches folded, options to ignore whitespace and case, hidden characters made visible, and a copyable patch for `git apply`.
 
 ## Privacy
 

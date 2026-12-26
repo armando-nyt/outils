@@ -295,7 +295,7 @@ export function CronInterpreter(): View {
           html.div(
             { className: "cron-runs-controls" },
             html.div(
-              { className: "cron-tz-toggle", role: "group", "aria-label": "Schedule timezone" },
+              { className: "toggle-group", role: "group", "aria-label": "Schedule timezone" },
               zones.map((zone) => zone.node),
             ),
             copyButton.node,

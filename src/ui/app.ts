@@ -6,6 +6,7 @@ import { Home } from "./home.js";
 import { JsonInspector } from "./json-inspector.js";
 import { JwtInspector } from "./jwt-inspector.js";
 import { type AppRouter, type Page, TOOLS, type ToolId } from "./router.js";
+import { TextDiff } from "./text-diff.js";
 import { focusMainField, type View } from "./view.js";
 
 const TOOL_VIEWS: Record<ToolId, () => View> = {
@@ -13,6 +14,7 @@ const TOOL_VIEWS: Record<ToolId, () => View> = {
   json: JsonInspector,
   cron: CronInterpreter,
   jwt: JwtInspector,
+  diff: TextDiff,
 };
 
 export function App(router: AppRouter): View {

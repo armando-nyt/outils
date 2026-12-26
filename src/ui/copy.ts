@@ -52,8 +52,11 @@ export function createCopier(render: () => void) {
       text?: string;
       value: () => string | null;
       message?: (value: string) => string;
+      /** Give this when `value` is slow: it then runs only on a click. */
+      isEnabled?: () => boolean;
     }): View {
       const { key, label, text = "Copy", value, message = () => `Copied ${label}` } = options;
+      const isEnabled = options.isEnabled ?? (() => Boolean(value()));
       const node = html.button({
         type: "button",
         "aria-label": `Copy ${label}`,
@@ -67,7 +70,7 @@ export function createCopier(render: () => void) {
         render() {
           const copied = copiedKey === key;
           node.className = copied ? "copy-btn is-copied" : "copy-btn";
-          node.disabled = !value();
+          node.disabled = !isEnabled();
           setText(node, copied ? "Copied" : text);
         },
       };
