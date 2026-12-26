@@ -1,27 +1,30 @@
 import { type Match, matchSequences } from "./match.js";
 import type { DiffLine, DiffOptions, DiffPart, DiffRow, DiffSection, TextDiff } from "./types.js";
-import { compareWords, edgeSimilarity, isBlank, similarity, tokenize } from "./words.js";
+import {
+  compareWords,
+  edgeSimilarity,
+  findMiddle,
+  isBlank,
+  similarity,
+  tokenize,
+} from "./words.js";
 
 /** Lines less alike than this are shown as one removed and one added, with no words marked. */
 const MIN_SIMILARITY = 0.4;
 /** Above this many combinations, changed lines are paired in order instead of by likeness. */
 const MAX_PAIRINGS = 2500;
-/** The same, counted in words looked at: a few very long lines cost as much as many short ones. */
-const MAX_PAIRING_WORDS = 1_000_000;
 
 /**
- * Characters compared word by word in one diff. Finding words is the slow part, so
- * later lines are only shown as removed and added.
+ * Characters that one diff may look at in its two slow steps, so that no text can
+ * freeze the page. After that, changed lines are paired in order, and are shown as
+ * removed and added without marking words.
  */
-const MAX_WORD_CHARACTERS = 500_000;
+type Budget = { pairing: number; words: number };
+const BUDGET: Budget = { pairing: 10_000_000, words: 500_000 };
 
-/** What is left of that. Comparing two lines spends their length, if there is enough. */
-type Budget = { left: number };
-
-function spend(budget: Budget, before: string, after: string): boolean {
-  const cost = before.length + after.length;
-  if (cost > budget.left) return false;
-  budget.left -= cost;
+function spend(budget: Budget, step: keyof Budget, cost: number): boolean {
+  if (cost > budget[step]) return false;
+  budget[step] -= cost;
   return true;
 }
 
@@ -31,7 +34,7 @@ const MAX_CHARACTERS = 2_000_000;
 /** Whether a text is so large that comparing it could freeze the page. */
 export function isTooLarge(text: string): boolean {
   if (text.length > MAX_CHARACTERS) return true;
-  let lines = 1;
+  let lines = text === "" || text.endsWith("\n") ? 0 : 1;
   for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) lines++;
   return lines > MAX_LINES;
 }
@@ -57,7 +60,7 @@ export function compareText(before: string, after: string, options: DiffOptions 
   let removed = 0;
   let nextBefore = 0;
   let nextAfter = 0;
-  const budget: Budget = { left: MAX_WORD_CHARACTERS };
+  const budget = { ...BUDGET };
   const end: Match = [beforeLines.length, afterLines.length];
   for (const [i, j] of [...matches, end]) {
     removed += i - nextBefore;
@@ -105,7 +108,8 @@ function changedRows(
   const rows: DiffRow[] = [];
   let i = 0;
   let j = 0;
-  const pairs = pairLines(gap.before, gap.after, options, budget);
+  const isOneForOne = gap.before.length === 1 && gap.after.length === 1;
+  const pairs: Match[] = isOneForOne ? [[0, 0]] : pairLines(gap.before, gap.after, options, budget);
   for (const [pairI, pairJ] of [...pairs, [gap.before.length, gap.after.length] as const]) {
     while (i < pairI || j < pairJ) {
       const before = i < pairI ? toLine(gap.before[i] as string, beforeStart + i++) : null;
@@ -116,9 +120,14 @@ function changedRows(
     if (i === gap.before.length || j === gap.after.length) continue;
     const before = gap.before[i] as string;
     const after = gap.after[j] as string;
-    const words = spend(budget, before, after)
-      ? compareWords(withoutBreak(before), withoutBreak(after), options)
-      : null;
+    const texts = [withoutBreak(before), withoutBreak(after)] as const;
+    const middle = findMiddle(...texts);
+    const cost = middle.beforeEnd + middle.afterEnd - 2 * middle.start;
+    let words = spend(budget, "words", cost) ? compareWords(...texts, options, middle) : null;
+    // One line in place of another may have nothing to do with it. Then marking it all says nothing.
+    if (isOneForOne && !words?.before.some((part) => !part.changed && !isBlank(part.text))) {
+      words = null;
+    }
     rows.push({
       changed: true,
       before: toLine(before, beforeStart + i++, words?.before),
@@ -128,8 +137,8 @@ function changedRows(
   return rows;
 }
 
-function countWords(lines: readonly string[][]): number {
-  return lines.reduce((total, tokens) => total + tokens.length, 0);
+function countCharacters(lines: readonly string[]): number {
+  return lines.reduce((total, line) => total + line.length, 0);
 }
 
 /** Pairs lines without crossing over, so that the pairs are as alike as possible overall. */
@@ -139,13 +148,7 @@ function pairLines(
   options: DiffOptions,
   budget: Budget,
 ): Match[] {
-  if (before.length === 1 && after.length === 1) {
-    // One line in place of another: worth comparing if anything at all stayed.
-    if (!spend(budget, before[0] as string, after[0] as string)) return [];
-    const words = compareWords(before[0] as string, after[0] as string, options);
-    return words.before.some((part) => !part.changed && !isBlank(part.text)) ? [[0, 0]] : [];
-  }
-
+  if (before.length === 0 || after.length === 0) return [];
   const tokensOf = (line: string) => tokenize(options.ignoreCase ? line.toLowerCase() : line);
   const beforeTokens = before.map(tokensOf);
   const afterTokens = after.map(tokensOf);
@@ -157,10 +160,8 @@ function pairLines(
     return score >= MIN_SIMILARITY ? score : 0;
   };
 
-  const pairings = before.length * after.length;
-  const wordsLookedAt =
-    after.length * countWords(beforeTokens) + before.length * countWords(afterTokens);
-  if (pairings > MAX_PAIRINGS || wordsLookedAt > MAX_PAIRING_WORDS) {
+  const cost = after.length * countCharacters(before) + before.length * countCharacters(after);
+  if (before.length * after.length > MAX_PAIRINGS || !spend(budget, "pairing", cost)) {
     const shorter = Math.min(before.length, after.length);
     return Array.from({ length: shorter }, (_, i): Match => [i, i]).filter(
       ([i, j]) => likeness(i, j) > 0,

@@ -158,7 +158,7 @@ const tools: Array<{ name: string; create: () => View; actions: Actions }> = [
         click("Show 27 unchanged lines");
       },
       "too large": () => {
-        type("#diff-before", "\n".repeat(50_000));
+        type("#diff-before", "\n".repeat(50_001));
         type("#diff-after", "a");
       },
       clear: () => {

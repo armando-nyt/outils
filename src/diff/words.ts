@@ -6,8 +6,10 @@ const WORD = /^[\p{L}\p{M}\p{N}_]/u;
 const WORD_EFFORT = 200;
 /** How many words ahead to look for the changed form of a word. */
 const WORD_LOOKAHEAD = 20;
-/** Shorter lines, such as a lone bracket, are found inside others by chance. */
+/** Anything shorter, such as a letter or a bracket, is found inside other text by chance. */
 const MIN_KEPT = 3;
+/** Anything longer is not searched for inside other text: with repeated letters that is very slow. */
+const MAX_SEARCHED = 100;
 
 export function tokenize(line: string): string[] {
   return line.match(TOKEN) ?? [];
@@ -38,14 +40,43 @@ export function similarity(before: readonly string[], after: readonly string[]):
   return total === 0 ? 1 : shared / total;
 }
 
+/** The part of two lines between the start and the end that they share. */
+export type Middle = { start: number; beforeEnd: number; afterEnd: number };
+
+export function findMiddle(before: string, after: string): Middle {
+  const shorter = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < shorter && before[start] === after[start]) start++;
+  while (start > 0 && !(isTokenEdge(before, start) && isTokenEdge(after, start))) start--;
+  let end = 0;
+  while (end < shorter - start && before.at(-1 - end) === after.at(-1 - end)) end++;
+  while (
+    end > 0 &&
+    !(isTokenEdge(before, before.length - end) && isTokenEdge(after, after.length - end))
+  ) {
+    end--;
+  }
+  return { start, beforeEnd: before.length - end, afterEnd: after.length - end };
+}
+
+/** Whether tokenize() is sure to split the text here, by looking only at the characters beside it. */
+function isTokenEdge(text: string, at: number): boolean {
+  if (at === 0 || at === text.length) return true;
+  const previous = text[at - 1] as string;
+  const next = text.slice(at, at + 2);
+  if (!/[ -~\t]/.test(previous) || !isBoundary(text, at)) return false;
+  return !(WORD.test(previous) && WORD.test(next)) && !(isBlank(previous) && /^\s/.test(next));
+}
+
 /** Marks what differs between two lines: whole words, or part of a word that mostly stayed. */
 export function compareWords(
   before: string,
   after: string,
   options: DiffOptions,
+  { start, beforeEnd, afterEnd }: Middle = findMiddle(before, after),
 ): { before: DiffPart[]; after: DiffPart[] } {
-  const beforeTokens = tokenize(before);
-  const afterTokens = tokenize(after);
+  const beforeTokens = tokenize(before.slice(start, beforeEnd));
+  const afterTokens = tokenize(after.slice(start, afterEnd));
   const keyOf = (token: string) => (options.ignoreCase ? token.toLowerCase() : token);
   const matches = matchSequences(beforeTokens.map(keyOf), afterTokens.map(keyOf), WORD_EFFORT);
 
@@ -62,7 +93,15 @@ export function compareWords(
     nextBefore = i + 1;
     nextAfter = j + 1;
   }
-  return { before: joinPieces(beforePieces, options), after: joinPieces(afterPieces, options) };
+  const withEnds = (pieces: DiffPart[][], line: string, end: number) => [
+    [{ text: line.slice(0, start), changed: false }],
+    ...pieces,
+    [{ text: line.slice(end), changed: false }],
+  ];
+  return {
+    before: joinPieces(withEnds(beforePieces, before, beforeEnd), options),
+    after: joinPieces(withEnds(afterPieces, after, afterEnd), options),
+  };
 }
 
 type Range = readonly [start: number, end: number];
@@ -100,6 +139,8 @@ function splitWords(
   const shared = findShared(before, after, options);
   const length = shared.reduce((total, piece) => total + piece.length, 0);
   if (length === 0 || length * 2 < Math.min(before.length, after.length)) return null;
+  // A letter or two turn up in any long word.
+  if (length < MIN_KEPT && length * 2 < Math.max(before.length, after.length)) return null;
   const toPieces = (word: string, side: "before" | "after") => {
     const pieces: DiffPart[] = [];
     let at = 0;
@@ -125,7 +166,7 @@ function findShared(before: string, after: string, { ignoreCase }: DiffOptions):
   if (a.length !== before.length || b.length !== after.length) return [];
 
   const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
-  const inside = longer.indexOf(shorter);
+  const inside = shorter.length <= MAX_SEARCHED ? longer.indexOf(shorter) : -1;
   if (inside !== -1 && isBoundary(longer, inside) && isBoundary(longer, inside + shorter.length)) {
     const [beforeAt, afterAt] = shorter === a ? [0, inside] : [inside, 0];
     return [{ before: beforeAt, after: afterAt, length: shorter.length }];
@@ -174,6 +215,7 @@ function joinPieces(
       isChangedWord(tokens[index - 1]?.at(-1)) &&
       isChangedWord(tokens[index + 1]?.[0]);
     for (const piece of pieces) {
+      if (piece.text === "") continue;
       const isIgnored = ignoreWhitespace && isBlank(piece.text);
       const changed = isJoined || (piece.changed && !isIgnored);
       const last = parts.at(-1);

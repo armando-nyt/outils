@@ -32,39 +32,86 @@ function toEntries(
 
 // Control and format characters and unusual spaces: they have no width or pass for a space.
 // Joiners are left alone inside emoji and non-Latin words, where they belong.
-const HIDDEN = String.raw`(?![\t \u200c\u200d])[\p{Cc}\p{Cf}\p{Z}]|(?<=[ -~])[\u200c\u200d]`;
-const PIECES = new RegExp(String.raw`(?<hidden>${HIDDEN})|\t| +|(?:(?!${HIDDEN})[^\t ])+`, "gu");
+const HIDDEN = /(?![\t \u200c\u200d])[\p{Cc}\p{Cf}\p{Z}]|(?<=[ -~])[\u200c\u200d]/gu;
+
+/** Marked pieces in one line and in the table. Past these, text is drawn plain: each piece slows the page. */
+const MAX_LINE_PIECES = 5_000;
+const MAX_TABLE_PIECES = 50_000;
 
 function formatCode(character: string): string {
   return `U+${character.codePointAt(0)?.toString(16).toUpperCase().padStart(4, "0")}`;
 }
 
-/** Text with its hidden characters named and, where asked, its spaces and tabs marked. */
-function visibleText(text: string, marksSpaces: boolean): Array<string | HTMLElement> {
-  return Array.from(text.matchAll(PIECES), ({ 0: piece, groups }) => {
-    if (groups?.hidden) {
-      return html.span({ className: "diff-hidden", "data-code": formatCode(piece) }, piece);
-    }
-    if (!marksSpaces || !/^[\t ]/.test(piece)) return piece;
+type Content = Array<string | HTMLElement>;
+
+/** Text with each run of spaces and each tab marked. */
+function markedSpaces(text: string): Content {
+  const pieces = text.match(/\t| +|[^\t ]+/g) ?? [];
+  if (pieces.length > MAX_LINE_PIECES) return [text];
+  return pieces.map((piece) => {
+    if (!/^[\t ]/.test(piece)) return piece;
     const mark = piece === "\t" ? "→" : "·".repeat(piece.length);
     return html.span({ className: "diff-space", "data-mark": mark }, piece);
   });
 }
 
-function lineContent({ text, parts }: DiffLine, isChanged: boolean): Array<string | HTMLElement> {
-  const contentEnd = text.trimEnd().length;
-  let start = 0;
-  return parts.flatMap((part): Array<string | HTMLElement> => {
-    // Marks go where spaces matter: in a changed stretch of only spaces, and at the line's end.
-    const split = Math.max(0, Math.min(part.text.length, contentEnd - start));
-    start += part.text.length;
-    const marksAll = part.changed && part.text.trim() === "";
-    const content = [
-      ...visibleText(part.text.slice(0, split), marksAll),
-      ...visibleText(part.text.slice(split), isChanged),
-    ];
-    return part.changed ? [html.span({ className: "diff-word" }, content)] : content;
-  });
+/** Draws lines with their changed words, changed spaces and hidden characters marked. */
+function createLineWriter() {
+  let tablePieces = MAX_TABLE_PIECES;
+
+  return function lineContent({ text, parts }: DiffLine, isChanged: boolean): Content {
+    const contentEnd = text.trimEnd().length;
+    // Looked for in the whole line, because what comes before a joiner decides whether it belongs.
+    const hidden = text.matchAll(HIDDEN);
+    let nextHidden = hidden.next().value;
+    let linePieces = MAX_LINE_PIECES;
+
+    function draw(start: number, end: number, marksSpaces: boolean): Content {
+      const content: Content = [];
+      let at = start;
+      const addText = (to: number) => {
+        if (to > at)
+          content.push(...(marksSpaces ? markedSpaces(text.slice(at, to)) : [text.slice(at, to)]));
+        at = to;
+      };
+      while (nextHidden && nextHidden.index < end) {
+        if (content.length >= linePieces) {
+          nextHidden = undefined;
+          break;
+        }
+        const [character] = nextHidden;
+        addText(nextHidden.index);
+        content.push(
+          html.span({ className: "diff-hidden", "data-code": formatCode(character) }, character),
+        );
+        at += character.length;
+        nextHidden = hidden.next().value;
+      }
+      addText(end);
+      return content;
+    }
+
+    const line: Content = [];
+    let start = 0;
+    for (const part of parts) {
+      if (Math.min(linePieces, tablePieces) <= 0) {
+        line.push(text.slice(start));
+        break;
+      }
+      // Marks go where spaces matter: in a changed stretch of only spaces, and at the line's end.
+      const end = start + part.text.length;
+      const split = Math.max(start, Math.min(end, contentEnd));
+      const content = [
+        ...draw(start, split, part.changed && part.text.trim() === ""),
+        ...draw(split, end, isChanged),
+      ];
+      line.push(...(part.changed ? [html.span({ className: "diff-word" }, content)] : content));
+      linePieces -= content.length;
+      tablePieces -= content.length;
+      start = end;
+    }
+    return line;
+  };
 }
 
 const MARKS = {
@@ -74,12 +121,13 @@ const MARKS = {
 } as const;
 
 type Kind = keyof typeof MARKS;
+type LineWriter = ReturnType<typeof createLineWriter>;
 
 function numberCell(line: DiffLine | null, kind: Kind): HTMLElement {
   return html.td({ className: `diff-number is-${kind}` }, line?.number);
 }
 
-function textCells(line: DiffLine | null, kind: Kind): HTMLElement[] {
+function textCells(line: DiffLine | null, kind: Kind, write: LineWriter): HTMLElement[] {
   const { text, label } = MARKS[kind];
   return [
     html.td(
@@ -87,26 +135,26 @@ function textCells(line: DiffLine | null, kind: Kind): HTMLElement[] {
       label && html.span({ "aria-hidden": true }, text),
       label && html.span({ className: "sr-only" }, label),
     ),
-    html.td({ className: `diff-text is-${kind}` }, line && lineContent(line, kind !== "same")),
+    html.td({ className: `diff-text is-${kind}` }, line && write(line, kind !== "same")),
   ];
 }
 
-function PairRow({ changed, before, after }: DiffRow): HTMLElement {
+function PairRow({ changed, before, after }: DiffRow, write: LineWriter): HTMLElement {
   const beforeKind = changed && before ? "removed" : "same";
   const afterKind = changed && after ? "added" : "same";
   return html.tr(
     numberCell(before, beforeKind),
-    textCells(before, beforeKind),
+    textCells(before, beforeKind, write),
     numberCell(after, afterKind),
-    textCells(after, afterKind),
+    textCells(after, afterKind, write),
   );
 }
 
-function LineRow({ kind, line, row }: UnifiedLine): HTMLElement {
+function LineRow({ kind, line, row }: UnifiedLine, write: LineWriter): HTMLElement {
   return html.tr(
     numberCell(kind === "added" ? null : row.before, kind),
     numberCell(kind === "removed" ? null : row.after, kind),
-    textCells(line, kind),
+    textCells(line, kind, write),
   );
 }
 
@@ -120,6 +168,7 @@ export function DiffTable(options: {
 }): HTMLElement {
   const { sections, unfolded, layout, limit, onUnfold, onShowMore } = options;
   const entries = toEntries(sections, unfolded, layout);
+  const write = createLineWriter();
   const columns = layout === "split" ? 6 : 4;
   const number = () => html.col({ className: "diff-number" });
   const mark = () => html.col({ className: "diff-mark" });
@@ -142,8 +191,8 @@ export function DiffTable(options: {
       : html.colgroup(number(), number(), mark(), html.col()),
     html.tbody(
       entries.slice(0, limit).map((entry) => {
-        if (entry.type === "pair") return PairRow(entry.row);
-        if (entry.type === "line") return LineRow(entry.line);
+        if (entry.type === "pair") return PairRow(entry.row, write);
+        if (entry.type === "line") return LineRow(entry.line, write);
         const { section } = entry;
         const count = section.rows.length;
         return ButtonRow(`Show ${count.toLocaleString()} unchanged ${plural(count)}`, () =>

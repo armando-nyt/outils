@@ -8,6 +8,10 @@ let host: HTMLDivElement;
 beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: vi.fn().mockResolvedValue(undefined) },
+  });
   replace(host, TextDiff().node);
 });
 
@@ -142,9 +146,88 @@ test("text that looks like markup is shown as text", () => {
 
 test("texts that are too large are refused with a reason", () => {
   type("before", "a");
-  type("after", "\n".repeat(50_000));
+  type("after", "\n".repeat(50_001));
   expect(host.querySelector(".hero .field-error")?.textContent).toContain("Too large");
   expect(host.querySelector<HTMLElement>(".diff-results")?.hidden).toBe(true);
   click("Clear");
   expect(host.querySelector(".hero .field-error")?.textContent).toBe("");
+});
+
+test("Copy patch copies the change from Before to After, with what is ignored on screen", async () => {
+  const button = () =>
+    [...host.querySelectorAll("button")].find(
+      (el) => el.getAttribute("aria-label") === "Copy patch",
+    );
+  type("before", "A\nb\n");
+  type("after", "A\nb\n");
+  expect(button()?.disabled).toBe(true);
+  type("after", "a\nb\n");
+  click("Ignore case");
+  expect(headline()).toBe("No differences");
+  click("Copy patch");
+  await vi.waitFor(() => expect(button()?.textContent).toBe("Copied"));
+  expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+    "--- a/file.txt\n+++ b/file.txt\n@@ -1,2 +1,2 @@\n-A\n+a\n b\n",
+  );
+  type("after", "c\n");
+  expect(button()?.textContent).toBe("Copy patch");
+});
+
+test("each line has its numbers and says whether it was removed or added", () => {
+  type("before", "same\nx: 1\n");
+  type("after", "new\nsame\nx: 2\n");
+  const rows = () =>
+    [...host.querySelectorAll("tr")].map((row) =>
+      [...row.cells].map((cell) => cell.textContent).join("|"),
+    );
+  expect(rows()).toEqual(["|||1|+Added|new", "1||same|2||same", "2|−Removed|x: 1|3|+Added|x: 2"]);
+  click("One column");
+  expect(rows()).toEqual(["|1|+Added|new", "1|2||same", "2||−Removed|x: 1", "|3|+Added|x: 2"]);
+});
+
+test("a very long line is drawn whole, and replaces the diff before it", () => {
+  type("before", "old");
+  type("after", "older");
+  const unchanged = "word ".repeat(70_000);
+  const hidden = "\u00a0".repeat(70_000);
+  const changed = (word: string) => `${word} same `.repeat(20_000);
+  type("before", `${unchanged}\n${hidden}\n${changed("a")}1`);
+  type("after", `${unchanged}\n${hidden}\n${changed("b")}2`);
+  expect(texts()).toEqual([
+    unchanged,
+    unchanged,
+    hidden,
+    hidden,
+    `${changed("a")}1`,
+    `${changed("b")}2`,
+  ]);
+  expect(host.querySelectorAll(".diff-table span").length).toBeLessThan(60_000);
+});
+
+test("a joiner that was added is named, but not one that belongs in the text", () => {
+  type("before", "foo\nuser name\n👩‍💻 a\n");
+  type("after", "foo\u200d\nuser\u200c name\n👩‍💻 b\n");
+  const codes = [...host.querySelectorAll(".diff-hidden")].map((el) =>
+    el.getAttribute("data-code"),
+  );
+  expect(codes).toEqual(["U+200D", "U+200C"]);
+});
+
+test("the result is announced from an element that is always there", () => {
+  const status = [...host.querySelectorAll<HTMLElement>("[role=status]")].filter(
+    (el) => !el.closest("[hidden]"),
+  );
+  type("before", "a");
+  type("after", "b");
+  expect(status.map((el) => el.textContent)).toContain("1 line added, 1 removed");
+});
+
+test.each([
+  ["hidden characters, then spaces at the end", `${"\u00a0".repeat(6_000)}x   `],
+  ["spaces and tabs in turn", `x${"\t ".repeat(80_000)}`],
+  ["hidden characters between changed words", "a\u200b b\u200b ".repeat(4_000)],
+])("text stays exact with too many marks to draw: %s", (_, line) => {
+  type("before", "x");
+  type("after", line);
+  expect(texts()[1]).toBe(line);
 });

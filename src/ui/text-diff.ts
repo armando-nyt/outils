@@ -183,10 +183,12 @@ export function TextDiff(): View {
   });
 
   const errorNote = html.p({ className: "field-error", role: "alert" });
-  const headline = html.p({ className: "headline", role: "status" });
+  const headline = html.p({ className: "headline" });
   const notes = html.p({ className: "field-hint diff-notes" });
   const copyError = html.p({ className: "copy-error-note field-error", role: "alert" });
   const tableHost = html.div();
+  // Outside the results, because an element that has just appeared may not be announced.
+  const diffStatus = html.div({ className: "sr-only", role: "status" });
   const liveStatus = html.div({ className: "sr-only", role: "status", "aria-live": "polite" });
   const results = html.section(
     { className: "diff-results", "aria-label": "Differences" },
@@ -224,6 +226,7 @@ export function TextDiff(): View {
 
     results.hidden = !diff;
     setText(headline, diff ? describe(diff) : "");
+    setText(diffStatus, headline.textContent ?? "");
     setText(notes, diff ? describeNotes() : "");
     setText(copyError, copier.error);
     setText(liveStatus, copier.announcement);
@@ -268,6 +271,7 @@ export function TextDiff(): View {
         errorNote,
       ),
       results,
+      diffStatus,
       liveStatus,
     ),
   );

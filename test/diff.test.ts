@@ -7,6 +7,7 @@ import {
   formatPatch,
   isTooLarge,
 } from "../src/diff/index.js";
+import { matchSequences } from "../src/diff/match.js";
 
 /** Rows as text: changed words in [brackets], a line with nothing beside it as null. */
 function show(before: string, after: string, options?: DiffOptions) {
@@ -44,6 +45,28 @@ describe("compareText", () => {
   test("marks a whole word when little of it stayed", () => {
     expect(show("on: false", "on: true")).toEqual([["≠", "on: [false]", "on: [true]"]]);
     expect(show("port 8080", "port 8443")).toEqual([["≠", "port [8080]", "port [8443]"]]);
+  });
+
+  test("does not look for very short words inside longer ones", () => {
+    expect(show("a cat", "banana cat")).toEqual([["≠", "[a] cat", "[banana] cat"]]);
+    expect(show("i like it", "with like it")).toEqual([["≠", "[i] like it", "[with] like it"]]);
+    expect(show("n = 1", "n = 10")).toEqual([["≠", "n = 1", "n = 1[0]"]]);
+  });
+
+  test("finds one change in a very long line", () => {
+    const json = (id: number) =>
+      JSON.stringify(Array.from({ length: 40_000 }, (_, i) => ({ id: i === 20_000 ? id : i })));
+    const [row] = compareText(json(7), json(8)).rows;
+    expect(row?.before?.parts.filter((part) => part.changed)).toEqual([
+      { text: "7", changed: true },
+    ]);
+    expect(row?.after?.parts).toHaveLength(3);
+  });
+
+  test("ignores case even where lowercasing changes a word's length", () => {
+    expect(show("x İstanbul", "x İstanbulu", { ignoreCase: true })).toEqual([
+      ["≠", "x [İstanbul]", "x [İstanbulu]"],
+    ]);
   });
 
   test("never cuts a character in half", () => {
@@ -96,7 +119,7 @@ describe("compareText", () => {
   });
 
   test("stops looking for words after a while, so that a large diff cannot freeze the page", () => {
-    const line = (word: string) => `${word} ${"same ".repeat(2_000)}`;
+    const line = (word: string) => `${word} ${"same ".repeat(2_000)}${word}`;
     const text = (word: string) => Array.from({ length: 60 }, () => line(word)).join("\n");
     const { rows, added, removed } = compareText(text("one"), text("two"));
     expect([added, removed]).toEqual([60, 60]);
@@ -106,9 +129,53 @@ describe("compareText", () => {
   });
 });
 
+/** The likely ways for a text within the limits to take far too long. */
+describe("large texts within the limits stay quick", () => {
+  const block = (mark: string, i: number) =>
+    `${Array.from({ length: 49 }, (_, j) => `  ${mark}${i}(${j}, [${mark}, ${i * j}]);`).join("\n")}\n}\n`;
+  const blocks = (mark: string) => Array.from({ length: 990 }, (_, i) => block(mark, i)).join("");
+  const runs = (middle: string, length: number) =>
+    `${"A".repeat(length)}${middle}${"A".repeat(length)}\n`.repeat(6);
+
+  test.each([
+    ["many changed blocks", blocks("foo"), blocks("bar")],
+    ["long repetitive lines", runs("B", 20_000), runs("", 40_000)],
+  ])(
+    "%s",
+    (_, before, after) => {
+      const start = performance.now();
+      compareText(before, after);
+      expect(performance.now() - start).toBeLessThan(2_000);
+    },
+    60_000,
+  );
+
+  test("lines past the pairing limit are still compared, in order", () => {
+    const lines = (mark: string) =>
+      Array.from({ length: 60 }, (_, i) => `key ${i} is ${mark}${i}x`).join("\n");
+    const rows = show(lines("p"), lines("q"));
+    expect(rows).toHaveLength(60);
+    expect(rows[59]?.[2]).toContain("[");
+  });
+});
+
+test("matchSequences settles for less when it runs out of effort", () => {
+  let seed = 1;
+  const letters = () =>
+    Array.from({ length: 200 }, () => {
+      seed = (seed * 48271) % 2147483647;
+      return "abcdefgh"[seed % 8] ?? "";
+    });
+  const a = letters();
+  const b = letters();
+  const [quick, thorough] = [matchSequences(a, b, 5).length, matchSequences(a, b).length];
+  expect(quick).toBeLessThan(thorough);
+  expect(quick).toBeGreaterThan(thorough / 2);
+});
+
 test("isTooLarge counts lines and characters", () => {
-  expect(isTooLarge("\n".repeat(49_999))).toBe(false);
-  expect(isTooLarge("\n".repeat(50_000))).toBe(true);
+  expect(isTooLarge("a\n".repeat(50_000))).toBe(false);
+  expect(isTooLarge(`${"a\n".repeat(50_000)}a`)).toBe(true);
   expect(isTooLarge("a".repeat(2_000_001))).toBe(true);
 });
 
