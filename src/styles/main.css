@@ -102,14 +102,42 @@ textarea {
   padding: 0.35rem 0;
 }
 
+/* When the tools do not fit, they scroll sideways and fade where there are more. */
 .tool-nav {
+  --fade-start: 0px;
+  --fade-end: 0px;
   display: flex;
   gap: 0.25rem;
+  max-width: 100%;
+  overflow-x: auto;
+  scroll-padding-inline: 2.5rem;
+  scrollbar-width: none;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade-start),
+    #000 calc(100% - var(--fade-end)),
+    transparent
+  );
+}
+
+.tool-nav[data-more-before] {
+  --fade-start: 2.5rem;
+}
+
+.tool-nav[data-more-after] {
+  --fade-end: 2.5rem;
 }
 
 .tool-nav-link {
+  flex: none;
   padding: 0.45rem 0.65rem;
   color: var(--text-muted);
+}
+
+/* Inside the link, because the scrolling menu would cut it off. */
+.tool-nav-link:focus-visible {
+  outline-offset: -2px;
 }
 
 .tool-nav-link:hover {
@@ -319,12 +347,19 @@ textarea {
   display: inline-flex;
 }
 
+.toggle-group .tool-btn:not(:first-child, :last-child) {
+  border-radius: 0;
+}
+
+.toggle-group .tool-btn:not(:first-child) {
+  border-left: 0;
+}
+
 .toggle-group .tool-btn:first-child {
   border-radius: var(--radius) 0 0 var(--radius);
 }
 
 .toggle-group .tool-btn:last-child {
-  border-left: 0;
   border-radius: 0 var(--radius) var(--radius) 0;
 }
 
@@ -794,5 +829,16 @@ textarea {
   /* Below 16px, iOS zooms the page when a field is focused. */
   .text-input {
     font-size: 1rem;
+  }
+}
+
+/* The menu stays beside the name, and the note goes below them. */
+@media (max-width: 480px) {
+  .tool-nav {
+    flex: 1 1 0;
+  }
+
+  .site-note {
+    flex-basis: 100%;
   }
 }

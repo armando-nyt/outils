@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { replace } from "chico";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { encodeBytesToBase64Url, encodeUtf8ToBase64Url } from "../src/jwt/index.js";
+import { encodeBytesToBase64Url, encodeUtf8ToBase64Url } from "../src/encoding/index.js";
 import { JwtInspector } from "../src/ui/jwt-inspector.js";
 
 function setTextareaValue(el: HTMLTextAreaElement, value: string): void {

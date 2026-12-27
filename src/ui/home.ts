@@ -41,6 +41,13 @@ const SPECIMENS: Record<ToolId, { spaced?: boolean; parts: readonly Part[] }> = 
       { text: "+5", label: "added", tone: "d" },
     ],
   },
+  encode: {
+    parts: [
+      { text: "hi!", label: "text", tone: "b" },
+      { text: " = " },
+      { text: "aGkh", label: "Base64", tone: "d" },
+    ],
+  },
   cidr: {
     parts: [
       { text: "10.20.0.0", label: "network", tone: "b" },
