@@ -1,4 +1,4 @@
-export type ToolId = "cidr" | "json" | "cron" | "jwt" | "diff" | "encode";
+export type ToolId = "cidr" | "json" | "cron" | "jwt" | "diff" | "encode" | "yaml";
 
 /** What the app is showing: a tool, or the home page that lists them. */
 export type Page = "home" | ToolId;
@@ -32,6 +32,13 @@ export const TOOLS: readonly ToolDefinition[] = [
     label: "JSON",
     summary: "Format, fold and mask values",
     title: "outils — JSON Inspector",
+  },
+  {
+    id: "yaml",
+    path: "/yaml",
+    label: "YAML",
+    summary: "Convert to JSON and back",
+    title: "outils — YAML and JSON Converter",
   },
   {
     id: "diff",

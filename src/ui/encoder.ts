@@ -8,6 +8,7 @@ import {
   type Format,
   suggestFormat,
 } from "../encoding/index.js";
+import { ConvertField } from "./convert-field.js";
 import { createCopier } from "./copy.js";
 import { setText, setValue, type View } from "./view.js";
 
@@ -28,8 +29,6 @@ const MAX_ENCODED_LENGTH = 4_000_000;
 const TOO_LARGE = `Too large to convert here. The limit is ${MAX_BYTES.toLocaleString("en")} bytes of text.`;
 
 const SAMPLE = "Olá! ¿Un café? ☕\nname=Zoë & friends 👋";
-
-type Side = "plain" | "encoded";
 
 const getLabel = (format: Format) => FORMATS.find(({ id }) => id === format)?.label ?? "";
 
@@ -108,38 +107,19 @@ export function Encoder(): View {
     }
   }
 
-  function Field(side: Side, onInput: (text: string) => void) {
-    const label = html.label({ htmlFor: `encode-${side}`, className: "field-label" });
-    const error = html.p({ id: `encode-${side}-error`, className: "field-error", role: "alert" });
-    const note = html.p({ id: `encode-${side}-note`, className: "field-hint", role: "status" });
-    const input = html.textarea({
-      id: `encode-${side}`,
-      className: "text-input",
-      "data-main-field": side === "plain" ? "" : undefined,
-      "aria-describedby": `${error.id} ${note.id}`,
-      rows: 7,
-      spellcheck: false,
-      autocomplete: "off",
-      autocapitalize: "off",
-      oninput: () => onInput(input.value),
-    });
-    return {
-      label,
-      input,
-      error,
-      note,
-      render(): void {
-        const isInvalid = errors[side] !== "";
-        setValue(input, texts[side]);
-        input.className = `text-input encode-textarea is-${side}${isInvalid ? " is-invalid" : ""}`;
-        input.setAttribute("aria-invalid", String(isInvalid));
-        setText(error, errors[side]);
-      },
-    };
-  }
-
-  const plain = Field("plain", setPlain);
-  const encoded = Field("encoded", setEncoded);
+  const plain = ConvertField({
+    id: "encode-plain",
+    className: "encode-textarea is-plain",
+    rows: 7,
+    isMain: true,
+    onInput: setPlain,
+  });
+  const encoded = ConvertField({
+    id: "encode-encoded",
+    className: "encode-textarea is-encoded",
+    rows: 7,
+    onInput: setEncoded,
+  });
   setText(plain.label, "Plain text");
   plain.input.placeholder = "Type or paste text to encode…";
 
@@ -223,10 +203,8 @@ export function Encoder(): View {
       node.className = id === format ? "tool-btn is-active" : "tool-btn";
       node.setAttribute("aria-pressed", String(id === format));
     }
-    plain.render();
-    encoded.render();
-    setText(plain.note, describePlain());
-    setText(encoded.note, describeEncoded());
+    plain.render({ text: texts.plain, error: errors.plain, note: describePlain() });
+    encoded.render({ text: texts.encoded, error: errors.encoded, note: describeEncoded() });
     setText(encoded.label, getLabel(format));
     encoded.input.placeholder = `Or paste ${getLabel(format)} to decode…`;
 
@@ -255,9 +233,9 @@ export function Encoder(): View {
           formatButtons.map((button) => button.node),
         ),
         html.div(
-          { className: "encode-sides" },
+          { className: "convert-sides" },
           html.div(
-            { className: "encode-side is-plain" },
+            { className: "convert-side is-first" },
             html.div({ className: "panel-header" }, plain.label, copyPlain.node),
             plain.input,
             plain.error,
@@ -265,7 +243,7 @@ export function Encoder(): View {
             hexPanel,
           ),
           html.div(
-            { className: "encode-side is-encoded" },
+            { className: "convert-side is-second" },
             html.div({ className: "panel-header" }, encoded.label, copyEncoded.node),
             encoded.input,
             encoded.error,
@@ -274,7 +252,7 @@ export function Encoder(): View {
           ),
         ),
         html.div(
-          { className: "button-group encode-actions" },
+          { className: "button-group convert-actions" },
           clearButton,
           html.button(
             { type: "button", className: "tool-btn", onclick: () => setPlain(SAMPLE) },

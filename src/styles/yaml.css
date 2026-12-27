@@ -1,0 +1,11 @@
+/* Indentation has meaning here, so lines scroll sideways rather than wrap. */
+.yaml-textarea {
+  overflow-x: auto;
+  white-space: pre;
+}
+
+@media (max-width: 820px) {
+  .yaml-textarea {
+    height: 16rem;
+  }
+}

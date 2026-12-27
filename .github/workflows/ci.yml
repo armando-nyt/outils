@@ -144,6 +144,9 @@ jobs:
           ENCODE_ROUTE_HTML=$(curl -fsS http://127.0.0.1:8080/encode)
           echo "$ENCODE_ROUTE_HTML" | grep -q "<div id=\"app\"></div>"
 
+          YAML_ROUTE_HTML=$(curl -fsS http://127.0.0.1:8080/yaml)
+          echo "$YAML_ROUTE_HTML" | grep -q "<div id=\"app\"></div>"
+
   publish:
     name: Publish image to GHCR
     needs: [verify, container-verify]

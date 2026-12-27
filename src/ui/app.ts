@@ -6,6 +6,7 @@ import { Encoder } from "./encoder.js";
 import { Home } from "./home.js";
 import { JsonInspector } from "./json-inspector.js";
 import { JwtInspector } from "./jwt-inspector.js";
+import { LazyView } from "./lazy-view.js";
 import { keepInView } from "./nav-scroll.js";
 import { type AppRouter, type Page, TOOLS, type ToolId } from "./router.js";
 import { TextDiff } from "./text-diff.js";
@@ -18,6 +19,8 @@ const TOOL_VIEWS: Record<ToolId, () => View> = {
   jwt: JwtInspector,
   diff: TextDiff,
   encode: Encoder,
+  // The YAML library is as large as the rest of the app.
+  yaml: () => LazyView(async () => (await import("./yaml-converter.js")).YamlConverter),
 };
 
 export function App(router: AppRouter): View {
