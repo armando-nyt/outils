@@ -157,6 +157,7 @@ test.each<[string, Format, Format | null]>([
   ["hello-world", "url", null],
   ["hello world", "base64", null],
   ["ab", "base64", null],
+  ["550e8400-e29b-41d4-a716-446655440000", "base64", null],
   ["", "base64", null],
 ])("%j read as %s suggests %s", (encoded, current, suggested) => {
   expect(suggestFormat(encoded, current)).toBe(suggested);

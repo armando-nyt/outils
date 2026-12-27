@@ -92,9 +92,11 @@ export function Encoder(): View {
 
   function changeFormat(next: Format): void {
     if (next === format) return;
+    const isSuggested = next === suggestion;
     format = next;
-    if (errors.encoded) {
-      setEncoded(texts.encoded); // There is nothing to encode again, so read it the new way.
+    if (errors.encoded || isSuggested) {
+      // Nothing to encode again, or most likely pasted in this format: read it the new way.
+      setEncoded(texts.encoded);
     } else if (binary) {
       copier.clear();
       texts.encoded = encodeBytes(binary, format);
@@ -175,8 +177,7 @@ export function Encoder(): View {
     className: "tool-btn encode-suggestion",
     onclick: () => {
       if (!suggestion) return;
-      format = suggestion;
-      setEncoded(texts.encoded);
+      changeFormat(suggestion);
       // This button is gone now, so keep the keyboard near where it was.
       formatButtons.find(({ id }) => id === format)?.node.focus({ preventScroll: true });
     },

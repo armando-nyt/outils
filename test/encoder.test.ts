@@ -179,6 +179,28 @@ test.each<[string, "plain" | "encoded", string]>([
   expect(field.value).toBe("");
 });
 
+test.each<[string, "plain" | "encoded", string, string]>([
+  ["Base64", "plain", "a".repeat(1_000_000), "a"],
+  ["Hex", "encoded", "61".repeat(1_000_000), "61"],
+  ["URL", "encoded", "%61".repeat(1_000_000), "a"],
+  // Line breaks do not count, up to four million characters in all.
+  ["Base64", "encoded", "YWFh\n".repeat(333_333).padEnd(4_000_000, "\n"), "\n"],
+])("%s: exactly the most the %s side can hold, then one more", (format, side, most, more) => {
+  const field = side === "plain" ? plain : encoded;
+  click(format);
+  type(field(), most);
+  expect(text(`#encode-${side}-error`)).toBe("");
+  type(field(), most + more);
+  expect(text(`#encode-${side}-error`)).toContain("Too large");
+});
+
+test("choosing the format that is offered reads the pasted text, as its button does", () => {
+  type(encoded(), "d41d8cd98f00b204e9800998ecf8427e");
+  click("Hex");
+  expect(encoded().value).toBe("d41d8cd98f00b204e9800998ecf8427e");
+  expect(hex().value).toBe("d41d8cd98f00b204e9800998ecf8427e");
+});
+
 test("a change of format drops what was said about the text before it", async () => {
   type(encoded(), "cafe");
   click("Copy bytes as hex");

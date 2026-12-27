@@ -4,6 +4,9 @@ import type { Format, Result } from "./types.js";
 const ESCAPE = /%[0-9a-f]{2}/i;
 const HEX = /^\s*[0-9a-f][0-9a-f\s]*$/i;
 
+/** Its length and "-" make every UUID valid Base64URL. */
+const UUID = /^\s*[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\s*$/i;
+
 /** Text with something in it, and no control characters but tabs and line breaks. */
 function isReadable(result: Result<Decoded>): boolean {
   return (
@@ -16,6 +19,7 @@ function isReadable(result: Result<Decoded>): boolean {
  * "cafe" is a word, hex and Base64.
  */
 export function suggestFormat(encoded: string, current: Format): Format | null {
+  if (UUID.test(encoded)) return null;
   const now = decode(encoded, current);
   // Any plain word is valid URL encoding, so there only an escape shows that it is right.
   if (current === "url" ? now.ok && ESCAPE.test(encoded) : isReadable(now)) return null;
