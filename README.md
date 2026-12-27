@@ -25,7 +25,7 @@ Client-side execution reduces data exposure, though it does not replace auditing
 
 ## Development
 
-Requires Node.js 22+ and `git` (for resolving the pinned `chico` git dependency).
+Requires Node.js 22.13+ (or 24, or 26+) and `git` (for resolving the pinned `chico` git dependency).
 
 ```sh
 npm install
@@ -47,7 +47,7 @@ npm run dev
 
 ```sh
 docker build \
-  --build-arg APP_VERSION=0.1.0 \
+  --build-arg APP_VERSION=0.2.0 \
   --build-arg GIT_SHA=$(git rev-parse --short HEAD) \
   --build-arg BUILD_TIME=$(date -u +"%Y-%m-%dT%H:%M:%SZ") \
   -t outils:local .

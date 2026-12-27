@@ -13,7 +13,7 @@ RUN npm ci
 COPY index.html tsconfig.json vite.config.ts ./
 COPY src ./src
 
-ARG APP_VERSION=0.1.0
+ARG APP_VERSION=0.2.0
 ARG GIT_SHA=unknown
 ARG BUILD_TIME=unknown
 
@@ -26,7 +26,7 @@ RUN npm run build
 # Stage 2: Minimal non-root static file server
 FROM caddy:2-alpine
 
-ARG APP_VERSION=0.1.0
+ARG APP_VERSION=0.2.0
 ARG GIT_SHA=unknown
 ARG BUILD_TIME=unknown
 
