@@ -92,6 +92,19 @@ describe("YAML to JSON", () => {
   });
 
   test.each([
+    ["1:30.12345678901234567890", "90.12345678901234567890"],
+    ["-1:01:01.5", "-3661.5"],
+    ["-0:30.5", "-30.5"],
+    ["+1:30.", "90"],
+    ["1_0:00.2_5", "600.25"],
+    ["12345678901234567890:30.5", "740740734074074073430.5"],
+    ["12345678901234567890:30", "740740734074074073430"],
+    ["1_000.12345678901234567890", "1000.12345678901234567890"],
+  ])("a YAML 1.1 file can write numbers as %s, which is %s", (yaml, json) =>
+    expect(toJson(`%YAML 1.1\n---\n${yaml}`).text).toBe(json),
+  );
+
+  test.each([
     ["a: b: c", "Line 1, column 4: Nested mappings are not allowed in compact mappings."],
     ["a:\n\t- b", "Line 2, column 1: Tabs are not allowed as indentation."],
     ["a: 1\nb: 2\na: 3", "Line 3, column 1: The key “a” is already in this map."],
