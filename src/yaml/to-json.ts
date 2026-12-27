@@ -229,7 +229,8 @@ function survey(documents: readonly Document[], lineOf: (offset: number) => numb
 
   const notes: string[] = [];
   if (documents.length > 1) {
-    notes.push(`These ${documents.length} YAML documents are one list in JSON.`);
+    const nulls = documents.some(isEmpty) ? " Empty ones are null." : "";
+    notes.push(`These ${documents.length} YAML documents are one list in JSON.${nulls}`);
   }
   const lost = [
     hasComments ? "comments" : "",
@@ -245,9 +246,9 @@ function survey(documents: readonly Document[], lineOf: (offset: number) => numb
   return { targets, notes };
 }
 
-/** A "---" at the end of a file starts a document with nothing in it. */
-function hasContent({ contents }: Document): boolean {
-  return contents !== null && !(isScalar(contents) && contents.value === null && !contents.source);
+/** Nothing between two "---" is a document too, and so is nothing after the last one. */
+function isEmpty({ contents }: Document): boolean {
+  return contents === null || (isScalar(contents) && contents.value === null && !contents.source);
 }
 
 /** Converts YAML 1.2 to formatted JSON. Several documents become a list. */
@@ -257,7 +258,7 @@ export function yamlToJson(
 ): ConversionResult {
   const lineCounter = new LineCounter();
   try {
-    const parsed: Document[] = [
+    const documents: Document[] = [
       ...parseAllDocuments(yaml, {
         lineCounter,
         prettyErrors: false,
@@ -267,14 +268,13 @@ export function yamlToJson(
         uniqueKeys: false,
       }),
     ];
-    for (const { errors } of parsed) {
+    for (const { errors } of documents) {
       const [error] = errors;
       if (!error) continue;
       // The library catches this one itself, and gives it as a mistake in the text.
       if (/call stack|recursion/i.test(error.message)) return { ok: false, error: TOO_DEEP };
       throw new YamlProblem(error.message.replace(/\.?$/, "."), error.pos[0]);
     }
-    const documents = parsed.length > 1 ? parsed.filter(hasContent) : parsed;
     const { targets, notes } = survey(documents, (offset) => lineCounter.linePos(offset).line);
     const writer = createWriter(targets, maxLength);
     if (documents.length > 1) writer.writeList(documents.map(({ contents }) => contents));

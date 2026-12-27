@@ -1,5 +1,6 @@
 import { Document, Pair, Scalar, type ScalarTag, YAMLMap, YAMLSeq } from "yaml";
 import { type JsonTreeNode, parseJson } from "../json/index.js";
+import { toYamlNumber } from "./number.js";
 import { type ConversionOptions, type ConversionResult, TOO_DEEP, TOO_LONG } from "./types.js";
 
 /** Text to write into the YAML exactly as it is. */
@@ -29,8 +30,13 @@ function escapeText(text: string): string {
 }
 
 function toScalar(text: string): Scalar {
-  // A lone "=" has a meaning of its own in YAML 1.1, and some tools fail on it.
-  const isSpecial = text === "=" || NEEDS_ESCAPES.test(text) || FRAGILE_LINES.test(text);
+  const isSpecial =
+    // A lone "=" has a meaning of its own in YAML 1.1, and some tools fail on it.
+    text === "=" ||
+    // PyYAML refuses a tab in text without quotes. In a "|" block it is fine.
+    (text.includes("\t") && !text.includes("\n")) ||
+    NEEDS_ESCAPES.test(text) ||
+    FRAGILE_LINES.test(text);
   return new Scalar(isSpecial ? new Verbatim(escapeText(text)) : text);
 }
 
@@ -60,7 +66,7 @@ export function jsonToYaml(
     }
     if (node.kind === "string") return toScalar(node.value as string);
     // The digits as they were written: a JavaScript number would round long ones.
-    return new Scalar(new Verbatim(node.rawText));
+    return new Scalar(new Verbatim(toYamlNumber(node.rawText)));
   }
 
   try {
@@ -73,7 +79,13 @@ export function jsonToYaml(
       compat: "yaml-1.1",
       customTags: (tags) => [VERBATIM_TAG, ...tags],
     });
-    document.contents = toNode(parsed.tree);
+    const { tree } = parsed;
+    // A "|" block that is the whole document is not indented, and some tools then
+    // take its lines for comments or for the end of the document.
+    const isTextOfLines = tree.kind === "string" && String(tree.value).includes("\n");
+    document.contents = isTextOfLines
+      ? new Scalar(new Verbatim(escapeText(String(tree.value))))
+      : toNode(tree);
     const text = document.toString({ lineWidth: 0 });
     if (text.length > maxLength) return { ok: false, error: TOO_LONG };
     const notes =

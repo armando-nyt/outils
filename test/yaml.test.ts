@@ -70,12 +70,18 @@ describe("YAML to JSON", () => {
     expect(compact('"<<": {a: 1}')).toBe('{"<<": {"a": 1}}');
   });
 
-  test("several documents become a list, without the empty ones", () => {
-    expect(toJson("a: 1\n---\n---\n~\n---\n")).toEqual({
+  test("several documents become a list, with null for an empty one", () => {
+    expect(toJson("a: 1\n---\n~")).toEqual({
       text: '[\n  {\n    "a": 1\n  },\n  null\n]',
       notes: ["These 2 YAML documents are one list in JSON."],
     });
-    expect(toJson("---\na\n---\n")).toEqual({ text: '"a"', notes: [] });
+    const notes = ["These 2 YAML documents are one list in JSON. Empty ones are null."];
+    expect(toJson("---\n---\na: 1")).toEqual({
+      text: '[\n  null,\n  {\n    "a": 1\n  }\n]',
+      notes,
+    });
+    expect(toJson("---\na\n---\n")).toEqual({ text: '[\n  "a",\n  null\n]', notes });
+    expect(toJson("---\na\n...\n")).toEqual({ text: '"a"', notes: [] });
     expect(toJson("# nothing").text).toBe("null");
   });
 
@@ -158,8 +164,26 @@ describe("JSON to YAML", () => {
     );
   });
 
-  test("writes lines as a block, and escapes characters nobody could see", () => {
-    expect(toYaml('"a\\nb\\n"').text).toBe("|\na\nb\n");
+  test.each([
+    ["1e3", "1.0e+3"],
+    ["1E3", "1.0E+3"],
+    ["1e-7", "1.0e-7"],
+    ["-1.5e3", "-1.5e+3"],
+    ["1.0e+3", "1.0e+3"],
+    ["-0", "-0"],
+    ["1.50", "1.50"],
+    ["100", "100"],
+  ])("writes %s as %s, which YAML 1.1 also reads as a number", (json, yaml) =>
+    expect(toYaml(`{"a": ${json}}`).text).toBe(`a: ${yaml}\n`),
+  );
+
+  test("writes lines as a block, but not at the top, where they cannot be indented", () => {
+    expect(toYaml('["a\\n\\tb\\n"]').text).toBe("- |\n  a\n  \tb\n");
+    expect(toYaml('"#\\n~x"').text).toBe('"#\\n~x"\n');
+  });
+
+  test("escapes tabs in a line, and characters nobody could see", () => {
+    expect(toYaml('["a\\tb"]').text).toBe('- "a\\tb"\n');
     expect(toYaml('"\\ufeffa\\u0085\\ud800"').text).toBe('"\\ufeffa\\u0085\\ud800"\n');
   });
 

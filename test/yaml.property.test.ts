@@ -41,7 +41,9 @@ test("JSON turned to YAML and back is the same JSON", () => {
   fc.assert(
     fc.property(json, (value) => {
       const source = JSON.stringify(value, null, 2);
-      expect(convert(yamlToJson(convert(jsonToYaml(source))))).toBe(source);
+      // An exponent is written differently, so compare the values, in their order.
+      const back = JSON.parse(convert(yamlToJson(convert(jsonToYaml(source)))));
+      expect(JSON.stringify(back, null, 2)).toBe(source);
     }),
     { numRuns: 2000 },
   );
