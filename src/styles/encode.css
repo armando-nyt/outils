@@ -17,13 +17,10 @@
   color: var(--part-d);
 }
 
+/* An empty note keeps its place in the page, so that a screen reader announces its text. */
 .encode-side .field-error,
-.encode-side .field-hint {
+.encode-side .field-hint:not(:empty) {
   margin-top: 0.6rem;
-}
-
-.encode-side .field-hint:empty {
-  display: none;
 }
 
 .encode-textarea.is-encoded {

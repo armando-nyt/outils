@@ -4,6 +4,7 @@ import {
   decode,
   encodeBytes,
   encodeText,
+  encodeUtf8,
   type Format,
   suggestFormat,
 } from "../encoding/index.js";
@@ -17,9 +18,14 @@ const FORMATS: ReadonlyArray<{ id: Format; label: string }> = [
   { id: "hex", label: "Hex" },
 ];
 
-/** Measured in Chrome on a laptop: the slowest case, Japanese to URL encoding, takes 0.6 s. */
-const MAX_LENGTH = 1_000_000;
-const TOO_LARGE = `Too large to convert here. You can enter up to ${MAX_LENGTH.toLocaleString("en")} characters.`;
+/**
+ * The limit is on the bytes, not on what is typed, so that whatever one side
+ * gives, the other can take back. Drawing the text takes longer than converting it.
+ */
+const MAX_BYTES = 1_000_000;
+/** Room for "%XX" for every byte, and some line breaks. Longer text is not even read. */
+const MAX_ENCODED_LENGTH = 4_000_000;
+const TOO_LARGE = `Too large to convert here. The limit is ${MAX_BYTES.toLocaleString("en")} bytes of text.`;
 
 const SAMPLE = "Olá! ¿Un café? ☕\nname=Zoë & friends 👋";
 
@@ -51,7 +57,7 @@ export function Encoder(): View {
   function setPlain(text: string): void {
     reset();
     texts.plain = text;
-    if (text.length > MAX_LENGTH) {
+    if (text.length > MAX_BYTES || encodeUtf8(text).length > MAX_BYTES) {
       errors.plain = TOO_LARGE;
     } else {
       const result = encodeText(text, format);
@@ -64,19 +70,21 @@ export function Encoder(): View {
   function setEncoded(text: string): void {
     reset();
     texts.encoded = text;
-    if (text.length > MAX_LENGTH) {
+    if (text.length > MAX_ENCODED_LENGTH) {
       errors.encoded = TOO_LARGE;
     } else {
       const result = decode(text, format);
       if (!result.ok) {
         errors.encoded = result.error;
+      } else if (result.value.bytes.length > MAX_BYTES) {
+        errors.encoded = TOO_LARGE;
       } else if (result.value.text === null) {
         binary = result.value.bytes;
         binaryHex = bytesToHex(binary);
       } else {
         texts.plain = result.value.text;
       }
-      hasPlus = result.ok && format === "url" && text.includes("+");
+      hasPlus = !errors.encoded && format === "url" && text.includes("+");
       suggestion = suggestFormat(text, format);
     }
     render();

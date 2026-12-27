@@ -125,6 +125,10 @@ test("a plus sign in URL encoding is kept and mentioned", () => {
   expect(text("#encode-encoded-note")).toContain("it can mean a space");
   type(encoded(), "a%2Bb");
   expect(text("#encode-encoded-note")).toBe("");
+  click("Base64");
+  type(encoded(), "fn5+");
+  expect(plain().value).toBe("~~~");
+  expect(text("#encode-encoded-note")).toBe("");
 });
 
 test("each Copy button copies its own side exactly", async () => {
@@ -148,21 +152,52 @@ test("showing copy feedback does not move the caret in text with carriage return
   expect(plain().selectionStart).toBe(1);
 });
 
-test("one very long line at the limit is converted whole, both ways", () => {
-  type(plain(), "é".repeat(1_000_000));
-  expect(encoded().value).toBe(`${"w6nDqcOp".repeat(333_333)}w6k=`);
-  type(encoded(), "Zm9v".repeat(250_000));
-  expect(plain().value).toBe("foo".repeat(250_000));
+test("one very long line at the limit is converted whole, and its result can be edited", () => {
+  const line = "é".repeat(499_999);
+  type(plain(), line);
+  expect(encoded().value).toBe(`${"w6nDqcOp".repeat(166_666)}w6k=`);
+  click("URL");
+  expect(encoded().value).toBe("%C3%A9".repeat(499_999));
+  type(encoded(), `${encoded().value}a`);
+  expect(plain().value).toBe(`${line}a`);
 });
 
-test.each([["plain"], ["encoded"]])("too much text on the %s side is refused", (side) => {
-  const field = side === "plain" ? plain : encoded;
-  type(field(), "a".repeat(1_000_001));
+test.each<[string, "plain" | "encoded", string]>([
+  ["characters", "plain", "a".repeat(1_000_001)],
+  ["bytes", "plain", "é".repeat(500_001)],
+  ["decoded bytes", "encoded", "YWFh".repeat(333_334)],
+  ["encoded characters", "encoded", "\n".repeat(4_000_001)],
+])("too many %s on the %s side are refused", (_, side, value) => {
+  const [field, other] = side === "plain" ? [plain(), encoded()] : [encoded(), plain()];
+  type(field, "Zm9v");
+  type(field, value);
   expect(text(`#encode-${side}-error`)).toContain("Too large");
-  expect((side === "plain" ? encoded() : plain()).value).toBe("");
+  expect(field.value).toBe(value);
+  expect(other.value).toBe("");
   click("Clear");
   expect(text(`#encode-${side}-error`)).toBe("");
-  expect(field().value).toBe("");
+  expect(field.value).toBe("");
+});
+
+test("a change of format drops what was said about the text before it", async () => {
+  type(encoded(), "cafe");
+  click("Copy bytes as hex");
+  await vi.waitFor(() => expect(button("Copy bytes as hex").textContent).toBe("Copied"));
+  click("URL");
+  expect(query(".encode-suggestion").hidden).toBe(true);
+  expect(button("Copy bytes as hex").textContent).toBe("Copy hex");
+  type(encoded(), "+%FF");
+  expect(text("#encode-encoded-note")).toContain("it can mean a space");
+  click("Hex");
+  expect(text("#encode-encoded-note")).toBe("");
+});
+
+test("each field is described by its own error and note", () => {
+  for (const side of ["plain", "encoded"]) {
+    expect(query(`#encode-${side}`).getAttribute("aria-describedby")).toBe(
+      `encode-${side}-error encode-${side}-note`,
+    );
+  }
 });
 
 test("messages are announced from elements that are always there", () => {

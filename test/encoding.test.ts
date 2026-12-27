@@ -82,6 +82,7 @@ test("the last Base64 digit is refused when it holds bits that belong to no byte
 
 test("whitespace is ignored in Base64 and hex, and padding can be missing", () => {
   expect(decodeOk(" Zm9v\r\n\tYg ", "base64").text).toBe("foob");
+  expect(decodeOk("Zm\u00a09v", "base64").text).toBe("foo");
   expect(decodeOk("Zg = =\n", "base64").text).toBe("f");
   expect(decodeOk("66 6F\n6f", "hex").text).toBe("foo");
   expect(decodeOk(" \n", "base64").text).toBe("");

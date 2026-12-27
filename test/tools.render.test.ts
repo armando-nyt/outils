@@ -27,6 +27,7 @@ beforeEach(() => {
 afterEach(() => {
   replace(host);
   host.remove();
+  vi.unstubAllGlobals();
 });
 
 function type(selector: string, text: string): void {
@@ -312,6 +313,29 @@ test("opening a tool renders it once, and choosing it again does not render it",
     expect(countRenders(() => router.navigate(id))).toBe(writesPerRender[id]);
     expect(countRenders(() => router.navigate(id))).toBe(0);
   }
+  router.destroy();
+});
+
+test("the menu follows the current tool, and stops watching its size when it goes away", () => {
+  const observer = { observe: vi.fn(), disconnect: vi.fn() };
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe = observer.observe;
+      disconnect = observer.disconnect;
+    },
+  );
+  const router = createRouter();
+  replace(host, App(router).node);
+  const nav = host.querySelector(".tool-nav") as HTMLElement;
+  expect(observer.observe).toHaveBeenCalledWith(nav);
+  // jsdom has no layout, so give the last tool a place to the right of the menu.
+  const last = nav.lastElementChild as HTMLElement;
+  last.getBoundingClientRect = () => new DOMRect(200, 0, 40, 20);
+  router.navigate("cidr");
+  expect(nav.scrollLeft).toBe(220);
+  replace(host);
+  expect(observer.disconnect).toHaveBeenCalled();
   router.destroy();
 });
 

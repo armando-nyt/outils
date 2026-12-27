@@ -118,7 +118,7 @@ export function decodeLooseBase64(input: string, alphabet: Alphabet): Result<Uin
   if (padding > 0 && padding !== expected) {
     return fail(`Expected ${expected || "no"} “=” at the end, but found ${padding}.`);
   }
-  // The last digit holds bits that belong to no byte. Every encoder leaves them 0.
+  // The last digit holds bits that belong to no byte. Encoders leave them 0.
   const spareBits = remainder === 2 ? 0x0f : remainder === 3 ? 0x03 : 0;
   if (((values[input.charCodeAt(lastIndex)] ?? 0) & spareBits) !== 0) {
     return fail(
