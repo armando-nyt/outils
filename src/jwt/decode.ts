@@ -1,5 +1,5 @@
+import { bytesToHex, decodeBase64UrlToBytes, decodeUtf8 } from "../encoding/index.js";
 import { formatJsonText, type JsonValue, parseJson } from "../json/index.js";
-import { bytesToHex, decodeBase64UrlToBytes, decodeUtf8 } from "./base64url.js";
 import { extractHeaderMetadata, inspectJwtClaims } from "./claims.js";
 import type { JwtDecodeError, JwtDecodeResult, JwtSegmentName, JwtWarning } from "./types.js";
 

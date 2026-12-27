@@ -3,14 +3,12 @@ import {
   bytesToHex,
   decodeBase64UrlToBytes,
   decodeBase64UrlToUtf8,
-  decodeJwt,
   decodeUtf8,
-  describeAlgorithm,
   encodeBytesToBase64Url,
   encodeUtf8,
   encodeUtf8ToBase64Url,
-  formatRelativeTime,
-} from "../src/jwt/index.js";
+} from "../src/encoding/index.js";
+import { decodeJwt, describeAlgorithm, formatRelativeTime } from "../src/jwt/index.js";
 
 function makeJwt(
   headerJson: string,

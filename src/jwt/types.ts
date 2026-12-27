@@ -1,7 +1,5 @@
 import type { JsonValue } from "../json/index.js";
 
-export type Base64UrlResult<T> = { ok: true; value: T } | { ok: false; error: string };
-
 export type JwtSegmentName = "header" | "payload" | "signature";
 
 export type JwtDecodeErrorKind =

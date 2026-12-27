@@ -1,4 +1,4 @@
-export type ToolId = "cidr" | "json" | "cron" | "jwt" | "diff";
+export type ToolId = "cidr" | "json" | "cron" | "jwt" | "diff" | "encode";
 
 /** What the app is showing: a tool, or the home page that lists them. */
 export type Page = "home" | ToolId;
@@ -39,6 +39,13 @@ export const TOOLS: readonly ToolDefinition[] = [
     label: "Diff",
     summary: "Compare two texts",
     title: "outils — Text Diff",
+  },
+  {
+    id: "encode",
+    path: "/encode",
+    label: "Encode",
+    summary: "Convert Base64, URL and hex",
+    title: "outils — Encode and Decode",
   },
   {
     id: "cidr",

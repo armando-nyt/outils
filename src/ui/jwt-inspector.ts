@@ -1,9 +1,8 @@
 import { html, list, onCleanup, replace } from "chico";
+import { encodeBytesToBase64Url, encodeUtf8ToBase64Url } from "../encoding/index.js";
 import {
   type DecodedJwt,
   decodeJwt,
-  encodeBytesToBase64Url,
-  encodeUtf8ToBase64Url,
   type JwtRegisteredClaim,
   type JwtTimeStatus,
   type JwtWarning,

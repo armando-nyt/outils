@@ -4,12 +4,12 @@ import {
   bytesToHex,
   decodeBase64UrlToBytes,
   decodeBase64UrlToUtf8,
-  decodeJwt,
   decodeUtf8,
   encodeBytesToBase64Url,
   encodeUtf8,
   encodeUtf8ToBase64Url,
-} from "../src/jwt/index.js";
+} from "../src/encoding/index.js";
+import { decodeJwt } from "../src/jwt/index.js";
 
 const safeUnicodeStringArb = fc.string({ unit: "grapheme" });
 

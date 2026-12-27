@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "../src/ui/app.js";
 import { CidrCalculator } from "../src/ui/cidr-calculator.js";
 import { CronInterpreter } from "../src/ui/cron-interpreter.js";
+import { Encoder } from "../src/ui/encoder.js";
 import { HighlightedJson } from "../src/ui/highlighted-json.js";
 import { JwtInspector } from "../src/ui/jwt-inspector.js";
 import { createRouter } from "../src/ui/router.js";
@@ -176,10 +177,51 @@ const tools: Array<{ name: string; create: () => View; actions: Actions }> = [
     },
   },
   {
+    name: "Encoder",
+    create: Encoder,
+    actions: {
+      "initial render": () => {},
+      sample: () => click("Load sample"),
+      "decode text": () => type("#encode-encoded", "Zm9v"),
+      "carriage returns": () => type("#encode-encoded", "YQ0KYg=="),
+      "decode bytes": () => type("#encode-encoded", "//4="),
+      "leave bytes": () => {
+        type("#encode-encoded", "//4=");
+        type("#encode-plain", "a");
+      },
+      "change format": () => {
+        type("#encode-encoded", "//4=");
+        click("URL");
+      },
+      invalid: () => type("#encode-encoded", "a"),
+      suggestion: () => type("#encode-encoded", "a%20b"),
+      "take suggestion": () => {
+        type("#encode-encoded", "a%20b");
+        click("Read as URL");
+      },
+      "too large": () => type("#encode-plain", "a".repeat(1_000_001)),
+      clear: () => {
+        click("Load sample");
+        click("Clear");
+      },
+      copy: () => {
+        click("Load sample");
+        return copy();
+      },
+      "failed copy": () => {
+        click("Load sample");
+        return failCopy();
+      },
+    },
+  },
+  {
     name: "App",
     create: () => App(createRouter()),
     actions: Object.fromEntries(
-      ["outils", "CIDR", "Diff", "JSON", "Cron", "JWT"].map((label) => [label, () => click(label)]),
+      ["outils", "CIDR", "Encode", "Diff", "JSON", "Cron", "JWT"].map((label) => [
+        label,
+        () => click(label),
+      ]),
     ),
   },
 ];
@@ -231,7 +273,7 @@ describe("unmounting leaks nothing", () => {
     replace(host, App(router).node);
     router.navigate("cidr");
     await copy();
-    for (const page of ["json", "cron", "home", "diff", "jwt", "cidr"] as const)
+    for (const page of ["json", "cron", "home", "diff", "encode", "jwt", "cidr"] as const)
       router.navigate(page);
     replace(host);
     router.destroy();
@@ -282,9 +324,10 @@ test("the home page links to every tool and opens it ready to type in", () => {
     "/cron",
     "/json",
     "/diff",
+    "/encode",
     "/cidr",
   ]);
-  links[4]?.click();
+  links[5]?.click();
   expect(window.location.pathname).toBe("/cidr");
   expect(document.activeElement).toBe(host.querySelector("#ipv4-input"));
 
