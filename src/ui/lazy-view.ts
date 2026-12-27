@@ -6,7 +6,7 @@ export function LazyView(load: () => Promise<() => View>): View {
   let view: View | null = null;
   let isGone = false;
   const focusedBefore = document.activeElement;
-  const node = html.div(html.p({ className: "lazy-status", role: "status" }, "Loading…"));
+  const node = html.div(html.p({ className: "tool-view lazy-status", role: "status" }, "Loading…"));
   onCleanup(node, () => {
     isGone = true;
   });
@@ -33,7 +33,7 @@ export function LazyView(load: () => Promise<() => View>): View {
 /** Browsers can remember a failed import, so only loading the page again is sure to help. */
 function LoadError(): HTMLElement {
   return html.div(
-    { className: "lazy-error", role: "alert" },
+    { className: "tool-view lazy-error", role: "alert" },
     html.p(
       "This tool could not be loaded. The connection may be down, or outils was updated while this page was open.",
     ),

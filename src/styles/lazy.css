@@ -1,6 +1,5 @@
 .lazy-status,
 .lazy-error {
-  padding: 2rem 0;
   color: var(--text-muted);
 }
 
