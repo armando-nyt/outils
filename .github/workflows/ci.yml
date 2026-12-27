@@ -38,6 +38,12 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Install PyYAML for the YAML tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install --quiet pyyaml==6.0.3
+          echo "PYTHON=$RUNNER_TEMP/python/bin/python" >> "$GITHUB_ENV"
+
       - name: Run tests
         run: npm test
 
@@ -143,6 +149,9 @@ jobs:
 
           ENCODE_ROUTE_HTML=$(curl -fsS http://127.0.0.1:8080/encode)
           echo "$ENCODE_ROUTE_HTML" | grep -q "<div id=\"app\"></div>"
+
+          YAML_ROUTE_HTML=$(curl -fsS http://127.0.0.1:8080/yaml)
+          echo "$YAML_ROUTE_HTML" | grep -q "<div id=\"app\"></div>"
 
   publish:
     name: Publish image to GHCR

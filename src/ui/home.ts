@@ -33,6 +33,13 @@ const SPECIMENS: Record<ToolId, { spaced?: boolean; parts: readonly Part[] }> = 
       { text: " }" },
     ],
   },
+  yaml: {
+    parts: [
+      { text: "port: 443", label: "YAML", tone: "b" },
+      { text: " = " },
+      { text: '{"port": 443}', label: "JSON", tone: "d" },
+    ],
+  },
   diff: {
     parts: [
       { text: "retries: " },

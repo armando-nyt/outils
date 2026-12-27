@@ -11,6 +11,7 @@ import { JwtInspector } from "../src/ui/jwt-inspector.js";
 import { createRouter } from "../src/ui/router.js";
 import { TextDiff } from "../src/ui/text-diff.js";
 import type { View } from "../src/ui/view.js";
+import { YamlConverter } from "../src/ui/yaml-converter.js";
 
 let host: HTMLDivElement;
 
@@ -216,10 +217,38 @@ const tools: Array<{ name: string; create: () => View; actions: Actions }> = [
     },
   },
   {
+    name: "YamlConverter",
+    create: YamlConverter,
+    actions: {
+      "initial render": () => {},
+      sample: () => click("Load sample"),
+      "convert JSON": () => type("#yaml-json", '{"a":1,"a":2}'),
+      "invalid YAML": () => type("#yaml-yaml", "a: b: c"),
+      "invalid JSON": () => type("#yaml-json", "{"),
+      recover: () => {
+        type("#yaml-yaml", "a: b: c");
+        type("#yaml-yaml", "a: b");
+      },
+      "too large": () => type("#yaml-yaml", "a".repeat(500_001)),
+      clear: () => {
+        click("Load sample");
+        click("Clear");
+      },
+      copy: () => {
+        click("Load sample");
+        return copy();
+      },
+      "failed copy": () => {
+        click("Load sample");
+        return failCopy();
+      },
+    },
+  },
+  {
     name: "App",
     create: () => App(createRouter()),
     actions: Object.fromEntries(
-      ["outils", "CIDR", "Encode", "Diff", "JSON", "Cron", "JWT"].map((label) => [
+      ["outils", "CIDR", "YAML", "Encode", "Diff", "JSON", "Cron", "JWT"].map((label) => [
         label,
         () => click(label),
       ]),
@@ -274,7 +303,7 @@ describe("unmounting leaks nothing", () => {
     replace(host, App(router).node);
     router.navigate("cidr");
     await copy();
-    for (const page of ["json", "cron", "home", "diff", "encode", "jwt", "cidr"] as const)
+    for (const page of ["json", "cron", "home", "diff", "encode", "yaml", "jwt", "cidr"] as const)
       router.navigate(page);
     replace(host);
     router.destroy();
@@ -347,11 +376,12 @@ test("the home page links to every tool and opens it ready to type in", () => {
     "/jwt",
     "/cron",
     "/json",
+    "/yaml",
     "/diff",
     "/encode",
     "/cidr",
   ]);
-  links[5]?.click();
+  links[6]?.click();
   expect(window.location.pathname).toBe("/cidr");
   expect(document.activeElement).toBe(host.querySelector("#ipv4-input"));
 

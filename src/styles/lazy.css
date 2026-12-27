@@ -1,0 +1,19 @@
+.lazy-status,
+.lazy-error {
+  color: var(--text-muted);
+}
+
+/* Most loads are quick: show this only when one is not. */
+.lazy-status {
+  animation: lazy-appear 0s 0.3s both;
+}
+
+.lazy-error .tool-btn {
+  margin-top: 0.8rem;
+}
+
+@keyframes lazy-appear {
+  from {
+    visibility: hidden;
+  }
+}
